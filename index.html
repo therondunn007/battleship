@@ -6,7 +6,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <script>/* canonical identity: send alias visits to live domain */
-(function(){var L='https://battleship-green.vercel.app';try{if(L.indexOf('http')===0&&location.hostname&&location.hostname!=='localhost'&&location.hostname!=='127.0.0.1'&&location.origin!==L){location.replace(L+location.pathname+location.search+location.hash);}}catch(e){}})();
+(function(){try{var c=new URL('https://battleship-green.vercel.app/');if(/\.vercel\.app$/.test(location.hostname)&&location.hostname!==c.hostname)location.replace(c.origin+'/'+location.search+location.hash);}catch(e){}})();
 </script>
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -70,6 +70,7 @@ label{font-weight:700;display:block;margin:10px 0 5px}
    <p></p><button class="btn-gold" id="soloBtn" style="width:100%;font-size:19px">▶ Play vs smart AI</button>
    <p></p><div class="row"><button id="createBtn">Create friend battle</button><button id="joinBtn">Join with code</button></div>
    <p></p><div class="row"><button id="openBtn">Open battles</button><button id="friendsBtn">Friends</button></div>
+   <p></p><button class="btn-gold hidden" id="resumeBtn" style="width:100%"></button>
    <p class="small mut" id="homeStats"></p>
   </div>
   <div class="card"><h2>How it works</h2><p class="mut">Carrier 5 · Battleship 4 · Cruiser 3 · Submarine 3 · Destroyer 2. Tap a ship, tap the ocean to place it, rotate as needed. In battle, tap a square to aim, then Fire. Drag the 3D ocean to orbit, pinch to zoom — or switch to the 2D grid.</p>
@@ -2118,7 +2119,7 @@ var VC_BASE_ICE=[{ urls:'stun:stun.l.google.com:19302' },{ urls:'stun:stun.expre
 </script>
 <script>
 /* Battleship glue */
-var BATTLESHIP_BUILD='2026-12-18b'; var VC_BUILD='2026-12-15a';
+var BATTLESHIP_BUILD='2026-12-18c'; var VC_BUILD='2026-12-15a';
 var MP_LIVE_BASE='https://battleship-green.vercel.app';
 function $(id){return document.getElementById(id)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -2370,15 +2371,32 @@ var MP={db:null,uid:null,code:null,seat:null,isHost:false,roomRef:null,pub:null,
 function fbInit(){if(MP.db)return MP.db;if(typeof firebase==='undefined')throw new Error('offline');
  firebase.initializeApp(FIREBASE_CONFIG);MP.db=firebase.database();return MP.db}
 function mpConnect(){if(typeof firebase==='undefined')return Promise.reject(new Error('offline'));
- if(MP.uid)return Promise.resolve(MP.uid);
- if(MP.connecting)return MP.connecting;
  fbInit();var auth=firebase.auth();
+ if(auth.currentUser){MP.uid=auth.currentUser.uid;return Promise.resolve(MP.uid)}
+ if(MP.connecting)return MP.connecting;
+ /* Wait for the FIRST auth-state callback before signing in: it fires only
+    once any saved sign-in has been restored. Signing in anonymously while
+    restore is still pending mints a second uid; MP.uid then points at the
+    old one while auth is the new one, and every owner-keyed write
+    (fleets/<uid>, players, public) is PERMISSION_DENIED. */
  MP.connecting=new Promise(function(resolve,reject){
-  var done=false,un=auth.onAuthStateChanged(function(u){if(u&&!done){done=true;MP.uid=u.uid;un();resolve(u.uid)}});
-  setTimeout(function(){if(!done&&!auth.currentUser)
-   auth.signInAnonymously().then(function(c){if(!done){done=true;MP.uid=c.user.uid;resolve(MP.uid)}}).catch(reject)},600);
+  var settled=false;
+  var un=auth.onAuthStateChanged(function(u){
+   if(u){MP.uid=u.uid;if(!settled){settled=true;un();resolve(u.uid)}return}
+   if(settled)return;settled=true;un();
+   auth.signInAnonymously().then(function(c){MP.uid=c.user.uid;resolve(MP.uid)})
+    .catch(function(e){MP.connecting=null;reject(e)});
+  },function(e){if(!settled){settled=true;MP.connecting=null;reject(e)}});
+  setTimeout(function(){if(!settled){settled=true;MP.connecting=null;
+   reject(new Error('sign-in timed out'))}},20000);
  });
  return MP.connecting}
+function syncUid(){try{var u=firebase.auth().currentUser;if(u)MP.uid=u.uid}catch(e){}return MP.uid}
+function saveRoom(){try{if(MP.code)localStorage.setItem('battleship.room.v1',
+ JSON.stringify({code:MP.code,seat:MP.seat,isHost:!!MP.isHost,ts:Date.now()}))}catch(e){}}
+function savedRoom(){try{var r=JSON.parse(localStorage.getItem('battleship.room.v1')||'null');
+ if(r&&r.code&&Date.now()-(r.ts||0)<7*864e5)return r}catch(e){}return null}
+function clearSavedRoom(){try{localStorage.removeItem('battleship.room.v1')}catch(e){}}
 function roomRef(p){return MP.db.ref('battleshipRooms/'+MP.code+(p?'/'+p:''))}
 function genCode(){var c='',A='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
  for(var i=0;i<4;i++)c+=A[Math.floor(Math.random()*A.length)];return c}
@@ -2394,13 +2412,21 @@ function claimHandle(n){var h=handleOf(n);if(!h)return;
  mpConnect().then(function(){MP.db.ref('battleshipHandles/'+h).transaction(function(cur){
   return cur===null||cur===MP.uid?MP.uid:undefined})}).catch(function(){})}
 function createBattle(){ensureName(function(){mpConnect().then(function(){
- MP.code=genCode();MP.seat=0;MP.isHost=true;
- var meta={hostUid:MP.uid,hostName:MYNAME||'Admiral',status:'lobby',created:Date.now(),game:'battleship'};
- roomRef('meta').set(meta);
- roomRef('players/0').set({uid:MP.uid,name:MYNAME||'Admiral'});
- MP.db.ref('battleshipOpenTables/'+MP.code).set({hostUid:MP.uid,hostName:meta.hostName,created:Date.now(),game:'battleship'});
- watchRoom();showLobby();
-}).catch(function(){toast('Could not connect — check internet')})})}
+ syncUid();
+ var attempt=function(n){
+  MP.code=genCode();MP.seat=0;MP.isHost=true;
+  var meta={hostUid:MP.uid,hostName:MYNAME||'Admiral',status:'lobby',created:Date.now(),game:'battleship'};
+  return MP.db.ref('battleshipRooms/'+MP.code+'/meta').once('value').then(function(s){
+   if(s.exists()){if(n<5)return attempt(n+1);throw new Error('could not get a fresh code')}
+   return roomRef('meta').set(meta)
+    .then(function(){return roomRef('players/0').set({uid:MP.uid,name:MYNAME||'Admiral'})})
+    .then(function(){return MP.db.ref('battleshipOpenTables/'+MP.code)
+      .set({hostUid:MP.uid,hostName:meta.hostName,created:Date.now(),game:'battleship'})})
+    .then(function(){saveRoom();watchRoom();showLobby()});
+  });
+ };
+ return attempt(0);
+}).catch(function(e){toast('Could not create battle: '+((e&&e.message)||'check internet')+' — try again')})})}
 function joinBattle(code){code=(code||'').toUpperCase().trim();if(code.length!==4)return toast('Enter the 4-letter code');
  ensureName(function(){mpConnect().then(function(){
   MP.db.ref('battleshipRooms/'+code+'/meta').once('value').then(function(s){
@@ -2412,12 +2438,38 @@ function joinBattle(code){code=(code||'').toUpperCase().trim();if(code.length!==
      return toast('That battle already has two admirals — ask for a new code');
     MP.code=code;MP.isHost=isHost;MP.seat=seat;
     return roomRef('players/'+seat).set({uid:MP.uid,name:MYNAME||'Admiral'}).then(function(){
-     watchRoom();showLobby();
-     if(MP.isHost)restoreHostState();
+     saveRoom();watchRoom();
+     return restoreSession().then(function(entered){if(!entered)showLobby()});
     });
    });
   }).catch(function(e){toast('Could not join: '+((e&&e.message)||'connection problem')+' — try again')});
  }).catch(function(e){toast('Could not connect: '+((e&&e.message)||'check internet'))})})}
+function restoreSession(){
+ /* After reload/rejoin: if this battle is already in play, go straight
+    back to the game screen with my fleet and the public shot history
+    instead of dumping the player in the lobby/home. */
+ var enter=function(pub,fleet){
+  if(!pub||(pub.phase!=='battle'&&pub.phase!=='over'))return false;
+  overlay('lobbyOverlay',false);newGame('mp');
+  if(fleet&&fleet.length)G.myShips=normShips(fleet);
+  G.foeName=foePlayerName();MP.pub=pub;applyPublic();
+  if(pub.phase==='over'){$('placeUI').classList.add('hidden');$('battleUI').classList.remove('hidden')}
+  renderAll();
+  msg(pub.phase==='battle'?'Welcome back, Admiral — battle resumed.':'Welcome back — battle finished.');
+  return true;
+ };
+ var ownFleet=function(){return roomRef('fleets/'+MP.uid).once('value')
+   .then(function(s){return s.val()}).catch(function(){return null})};
+ if(MP.isHost)return restoreHostState().then(function(hs){
+   if(hs&&(hs.phase==='battle'||hs.phase==='over'))
+    return enter(publicState(),hs.fleets&&hs.fleets[0]);
+   return roomRef('public').once('value').then(function(s){
+    return ownFleet().then(function(f){return enter(s.val(),f)})});
+  }).catch(function(){return false});
+ return roomRef('public').once('value').then(function(s){
+  return ownFleet().then(function(f){return enter(s.val(),f)});
+ }).catch(function(){return false});
+}
 function showLobby(){overlay('lobbyOverlay',true);
  $('lobbyCode').textContent=MP.code;
  $('lobbyInfo').textContent='Share this code or link. When your opponent joins, place your fleets.';
@@ -2489,17 +2541,24 @@ function watchIntents(){roomRef('intents/1').on('value',function(s){var it=s.val
  if(it.type==='shot'&&!hostState)restoreHostState().then(handle);else handle();
 })}
 function mpReady(){PROFILE=Engine.updateProfile(PROFILE,engineShips(G.myShips));saveProfile();
+ syncUid();
  var fleet=JSON.parse(JSON.stringify(G.myShips));
+ var btn=$('readyBtn');btn.disabled=true;btn.textContent='Sending fleet…';
+ var fail=function(e){/* keep placement controls so Ready can be tapped again */
+   $('placeUI').classList.remove('hidden');renderAll();
+   toast('Fleet not sent: '+((e&&e.message)||'check internet')+' — tap Ready again');
+   msg('⚠️ Fleet not sent — check your connection and tap Ready again.')};
  roomRef('fleets/'+MP.uid).set(fleet).then(function(){
   if(MP.isHost){hostState=hostState||{fleets:[null,null],shots:[[],[]],turn:0,phase:'place',ready:[false,false]};
    hostState.fleets[0]=fleet;hostState.ready[0]=true;
+   $('placeUI').classList.add('hidden');
    publishPublic();msg('Fleet sent. Waiting for opponent to place theirs…');
-   checkStart();
-  }else{roomRef('intents/1').set({type:'ready',ts:Date.now()})
-   .catch(function(e){toast('Ready not sent: '+((e&&e.message)||'try again'))});
-   msg('Fleet sent. Waiting for host to start…')}
- }).catch(function(e){toast('Fleet not sent: '+((e&&e.message)||'check internet')+' — tap Ready again')});
- $('placeUI').classList.add('hidden');renderAll();
+   checkStart();renderAll();
+  }else{roomRef('intents/1').set({type:'ready',ts:Date.now()}).then(function(){
+    $('placeUI').classList.add('hidden');
+    msg('Fleet sent. Waiting for host to start…');renderAll();
+   }).catch(fail)}
+ }).catch(fail);
 }
 function hostGuestReady(attempt){attempt=attempt||0;
  if(!hostState)hostState={fleets:[null,null],shots:[[],[]],turn:0,phase:'place',ready:[false,false]};
@@ -2526,7 +2585,12 @@ function publicState(){var hs=hostState;
  function sunkList(seat){return hs.shots[seat].filter(function(s){return s.sunkShip}).map(function(s){return s.sunkShip})}
  return{phase:hs.phase,turn:hs.turn,shots:hs.shots,winner:hs.winner==null?-1:hs.winner,
   ready:hs.ready,ts:Date.now()}}
-function publishPublic(){if(MP.isHost&&hostState){roomRef('public').set(publicState());saveHostBackup()}}
+var pubErrShown=false;
+function publishPublic(){if(MP.isHost&&hostState){
+ roomRef('public').set(publicState()).catch(function(e){
+  if(!pubErrShown){pubErrShown=true;
+   toast('Battle update not sent: '+((e&&e.message)||'check internet'))}});
+ saveHostBackup()}}
 function hostResolveShot(seat,x,y){if(!hostState||hostState.phase!=='battle'||hostState.turn!==seat)return false;
  hostState.shots[seat]=normArr(hostState.shots[seat]);
  if(hostState.shots[seat].some(function(s){return s.x===x&&s.y===y}))return false;
@@ -2576,17 +2640,22 @@ function applyPublic(){var p=MP.pub;if(!p||!G||G.mode!=='mp')return;
  renderAll();
 }
 function mpLeave(){if(MP.roomRef){MP.roomRef.off();MP.roomRef=null}
- if(MP.code&&MP.isHost)MP.db.ref('battleshipOpenTables/'+MP.code).remove();
- MP.code=null;hostState=null;stopVoice()}
+ if(MP.code&&MP.isHost&&MP.db)MP.db.ref('battleshipOpenTables/'+MP.code).remove();
+ clearSavedRoom();MP.code=null;hostState=null;stopVoice()}
 /* open battles */
 $('openBtn').onclick=function(){overlay('openOverlay',true);$('openList').innerHTML='Loading…';
- mpConnect().then(function(){MP.db.ref('battleshipOpenTables').once('value').then(function(s){
+ var done=false,timer=setTimeout(function(){if(!done)
+  $('openList').innerHTML='<p class="mut">Still loading — check your connection, close this and tap Open battles again.</p>'},10000);
+ mpConnect().then(function(){return MP.db.ref('battleshipOpenTables').once('value').then(function(s){
+  done=true;clearTimeout(timer);
   var v=s.val()||{},keys=Object.keys(v);
   $('openList').innerHTML=keys.length?'':'<p class="mut">No open battles right now — create one!</p>';
   keys.forEach(function(code){var b=document.createElement('button');b.className='menuItem';
    b.textContent='⚓ '+esc(v[code].hostName||'Admiral')+' · code '+code;
    b.onclick=function(){overlay('openOverlay',false);joinBattle(code)};
-   $('openList').appendChild(b)})})})};
+   $('openList').appendChild(b)})})}).catch(function(e){done=true;clearTimeout(timer);
+  $('openList').innerHTML='<p class="mut">Could not load open battles: '+
+   esc((e&&e.message)||'connection problem')+' — close and try again.</p>'})};
 /* friends + persistent request popup */
 var reqQueue=[],reqCurrent=null;
 function showReq(){if(reqCurrent||!reqQueue.length)return;reqCurrent=reqQueue.shift();
@@ -2694,6 +2763,17 @@ if('serviceWorker' in navigator&&location.protocol==='https:')
  navigator.serviceWorker.register('sw.js').catch(function(){});
 var qs=new URLSearchParams(location.search);
 mpConnect().then(function(){watchFriends();if(MYNAME)claimHandle(MYNAME);
+ var saved=savedRoom();
+ if(saved&&!qs.get('room')){
+  var rb=$('resumeBtn');rb.textContent='⚓ Resume battle '+saved.code;
+  rb.classList.remove('hidden');
+  rb.onclick=function(){rb.classList.add('hidden');joinBattle(saved.code)};
+  /* if that battle is already in play, drop straight back into it */
+  MP.db.ref('battleshipRooms/'+saved.code+'/public').once('value').then(function(s){
+   var pub=s.val();
+   if(pub&&(pub.phase==='battle'||pub.phase==='over')&&!MP.code)joinBattle(saved.code);
+  }).catch(function(){});
+ }
  if(qs.get('room'))joinBattle(qs.get('room'));
  else if(!MYNAME){overlay('nameOverlay',true);ensureName._cb=maybeNotifyAsk}
  else maybeNotifyAsk();
