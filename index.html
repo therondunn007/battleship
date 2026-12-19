@@ -2118,7 +2118,7 @@ var VC_BASE_ICE=[{ urls:'stun:stun.l.google.com:19302' },{ urls:'stun:stun.expre
 </script>
 <script>
 /* Battleship glue */
-var BATTLESHIP_BUILD='2026-12-18a'; var VC_BUILD='2026-12-15a';
+var BATTLESHIP_BUILD='2026-12-18b'; var VC_BUILD='2026-12-15a';
 var MP_LIVE_BASE='https://battleship-green.vercel.app';
 function $(id){return document.getElementById(id)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -2404,11 +2404,20 @@ function createBattle(){ensureName(function(){mpConnect().then(function(){
 function joinBattle(code){code=(code||'').toUpperCase().trim();if(code.length!==4)return toast('Enter the 4-letter code');
  ensureName(function(){mpConnect().then(function(){
   MP.db.ref('battleshipRooms/'+code+'/meta').once('value').then(function(s){
-   if(!s.exists())return toast('No battle with that code');
-   MP.code=code;MP.isHost=s.val().hostUid===MP.uid;MP.seat=MP.isHost?0:1;
-   roomRef('players/'+MP.seat).set({uid:MP.uid,name:MYNAME||'Admiral'});
-   watchRoom();showLobby();
-  })}).catch(function(){toast('Could not connect')})})}
+   if(!s.exists())return toast('No battle with that code — check the letters and try again');
+   var meta=s.val(),isHost=meta.hostUid===MP.uid,seat=isHost?0:1;
+   return MP.db.ref('battleshipRooms/'+code+'/players').once('value').then(function(ps){
+    var players=ps.val()||{},occ=players[seat];
+    if(occ&&occ.uid!==MP.uid&&(occ.name||'')!==(MYNAME||'Admiral'))
+     return toast('That battle already has two admirals — ask for a new code');
+    MP.code=code;MP.isHost=isHost;MP.seat=seat;
+    return roomRef('players/'+seat).set({uid:MP.uid,name:MYNAME||'Admiral'}).then(function(){
+     watchRoom();showLobby();
+     if(MP.isHost)restoreHostState();
+    });
+   });
+  }).catch(function(e){toast('Could not join: '+((e&&e.message)||'connection problem')+' — try again')});
+ }).catch(function(e){toast('Could not connect: '+((e&&e.message)||'check internet'))})})}
 function showLobby(){overlay('lobbyOverlay',true);
  $('lobbyCode').textContent=MP.code;
  $('lobbyInfo').textContent='Share this code or link. When your opponent joins, place your fleets.';
@@ -2440,30 +2449,73 @@ function watchRoom(){if(MP.roomRef)MP.roomRef.off();
   $('chatLog').appendChild(d);$('chatLog').scrollTop=1e9});
  roomRef('nudges').on('child_added',function(s){var v=s.val();
   if(v&&v.from!==MP.uid)toast('👉 '+esc(v.name||'Opponent')+' nudged you — your turn!')});
- if(MP.isHost)watchIntents();
+ if(MP.isHost){watchIntents();restoreHostState()}
  watchVoiceSignals();
 }
-function watchIntents(){roomRef('intents/1').on('value',function(s){var it=s.val();if(!it)return;
- roomRef('intents/1').set(null);
- if(it.type==='ready'){hostGuestReady()}
- else if(it.type==='shot'){hostResolveShot(1,it.x,it.y)}
- else if(it.type==='rematch'){hostRematch()}
-})}
 var hostState=null; /* host only: {fleets:[s0,s1],shots:[[],[]],turn,phase,ready:[bool,bool]} */
-function mpReady(){PROFILE=Engine.updateProfile(PROFILE,G.myShips);saveProfile();
- roomRef('fleets/'+MP.uid).set(JSON.parse(JSON.stringify(G.myShips)));
- if(MP.isHost){hostState=hostState||{fleets:[null,null],shots:[[],[]],turn:0,phase:'place',ready:[false,false]};
-  hostState.fleets[0]=JSON.parse(JSON.stringify(G.myShips));hostState.ready[0]=true;
-  publishPublic();msg('Fleet sent. Waiting for opponent to place theirs…');
-  checkStart();
- }else{roomRef('intents/1').set({type:'ready',ts:Date.now()});
-  msg('Fleet sent. Waiting for host to start…')}
+var processedIntents={},hostRestorePromise=null;
+function normArr(v){if(Array.isArray(v))return v;if(v&&typeof v==='object')
+ return Object.keys(v).sort(function(a,b){return a-b}).map(function(k){return v[k]});return[]}
+function normShips(v){return normArr(v).map(function(sh){sh.hits=normArr(sh.hits).map(Boolean);
+ while(sh.hits.length<sh.size)sh.hits.push(false);return sh})}
+function normHostState(hs){if(!hs)return null;
+ hs.fleets=[hs.fleets&&hs.fleets[0]?normShips(hs.fleets[0]):null,hs.fleets&&hs.fleets[1]?normShips(hs.fleets[1]):null];
+ hs.shots=[normArr(hs.shots&&hs.shots[0]),normArr(hs.shots&&hs.shots[1])];
+ hs.ready=[!!(hs.ready&&hs.ready[0]),!!(hs.ready&&hs.ready[1])];
+ hs.turn=hs.turn===1?1:0;hs.phase=hs.phase||'place';return hs}
+function saveHostBackup(){if(MP.isHost&&hostState&&MP.code)
+ roomRef('hostBackup').set(JSON.parse(JSON.stringify(hostState))).catch(function(){})}
+function restoreHostState(){if(!MP.isHost||!MP.code)return Promise.resolve(hostState);
+ if(hostState&&hostState.phase==='battle')return Promise.resolve(hostState);
+ if(hostRestorePromise)return hostRestorePromise;
+ hostRestorePromise=roomRef('hostBackup').once('value').then(function(s){
+  var hs=normHostState(s.val());
+  if(hs&&(!hostState||hs.phase==='battle'||hs.phase==='over')){hostState=hs;publishPublic()}
+  hostRestorePromise=null;return hostState;
+ }).catch(function(){hostRestorePromise=null;return hostState});
+ return hostRestorePromise}
+function watchIntents(){roomRef('intents/1').on('value',function(s){var it=s.val();if(!it)return;
+ var key=it.type+':'+(it.ts||'');
+ if(processedIntents[key])return;
+ var handle=function(){
+  if(it.type==='ready'){processedIntents[key]=1;roomRef('intents/1').set(null);hostGuestReady()}
+  else if(it.type==='shot'){
+   if(!hostState){msg('Opponent fired — restoring battle…');return} /* keep intent; restore retries */
+   processedIntents[key]=1;roomRef('intents/1').set(null);
+   if(!hostResolveShot(1,it.x,it.y))publishPublic(); /* resync guest if stale/illegal */
+  }
+  else if(it.type==='rematch'){processedIntents[key]=1;roomRef('intents/1').set(null);hostRematch()}
+ };
+ if(it.type==='shot'&&!hostState)restoreHostState().then(handle);else handle();
+})}
+function mpReady(){PROFILE=Engine.updateProfile(PROFILE,engineShips(G.myShips));saveProfile();
+ var fleet=JSON.parse(JSON.stringify(G.myShips));
+ roomRef('fleets/'+MP.uid).set(fleet).then(function(){
+  if(MP.isHost){hostState=hostState||{fleets:[null,null],shots:[[],[]],turn:0,phase:'place',ready:[false,false]};
+   hostState.fleets[0]=fleet;hostState.ready[0]=true;
+   publishPublic();msg('Fleet sent. Waiting for opponent to place theirs…');
+   checkStart();
+  }else{roomRef('intents/1').set({type:'ready',ts:Date.now()})
+   .catch(function(e){toast('Ready not sent: '+((e&&e.message)||'try again'))});
+   msg('Fleet sent. Waiting for host to start…')}
+ }).catch(function(e){toast('Fleet not sent: '+((e&&e.message)||'check internet')+' — tap Ready again')});
  $('placeUI').classList.add('hidden');renderAll();
 }
-function hostGuestReady(){if(!hostState)hostState={fleets:[null,null],shots:[[],[]],turn:0,phase:'place',ready:[false,false]};
- var guest=MP.players&&MP.players[1];if(!guest)return;
- MP.db.ref('battleshipRooms/'+MP.code+'/fleets/'+guest.uid).once('value').then(function(s){
-  hostState.fleets[1]=s.val();hostState.ready[1]=true;checkStart()});
+function hostGuestReady(attempt){attempt=attempt||0;
+ if(!hostState)hostState={fleets:[null,null],shots:[[],[]],turn:0,phase:'place',ready:[false,false]};
+ var guest=MP.players&&MP.players[1];
+ var fetchFleet=function(g){
+  MP.db.ref('battleshipRooms/'+MP.code+'/fleets/'+g.uid).once('value').then(function(s){
+   var fleet=s.val();
+   if(!fleet&&attempt<8){setTimeout(function(){hostGuestReady(attempt+1)},700);return}
+   if(!fleet){msg('Opponent ready but fleet not received yet — ask them to tap Ready again');return}
+   hostState.fleets[1]=normShips(fleet);hostState.ready[1]=true;checkStart();
+  }).catch(function(){if(attempt<8)setTimeout(function(){hostGuestReady(attempt+1)},700)})};
+ if(guest&&guest.uid)fetchFleet(guest);
+ else roomRef('players').once('value').then(function(s){MP.players=s.val()||{};
+  if(MP.players[1])fetchFleet(MP.players[1]);
+  else if(attempt<8)setTimeout(function(){hostGuestReady(attempt+1)},700);
+ }).catch(function(){if(attempt<8)setTimeout(function(){hostGuestReady(attempt+1)},700)});
 }
 function checkStart(){if(hostState&&hostState.ready[0]&&hostState.ready[1]&&hostState.fleets[0]&&hostState.fleets[1]){
  hostState.phase='battle';hostState.turn=Math.random()<.5?0:1;publishPublic();
@@ -2474,19 +2526,27 @@ function publicState(){var hs=hostState;
  function sunkList(seat){return hs.shots[seat].filter(function(s){return s.sunkShip}).map(function(s){return s.sunkShip})}
  return{phase:hs.phase,turn:hs.turn,shots:hs.shots,winner:hs.winner==null?-1:hs.winner,
   ready:hs.ready,ts:Date.now()}}
-function publishPublic(){if(MP.isHost&&hostState)roomRef('public').set(publicState())}
-function hostResolveShot(seat,x,y){if(!hostState||hostState.phase!=='battle'||hostState.turn!==seat)return;
- if(hostState.shots[seat].some(function(s){return s.x===x&&s.y===y}))return;
+function publishPublic(){if(MP.isHost&&hostState){roomRef('public').set(publicState());saveHostBackup()}}
+function hostResolveShot(seat,x,y){if(!hostState||hostState.phase!=='battle'||hostState.turn!==seat)return false;
+ hostState.shots[seat]=normArr(hostState.shots[seat]);
+ if(hostState.shots[seat].some(function(s){return s.x===x&&s.y===y}))return false;
  var target=hostState.fleets[1-seat];
  var res=applyShotToShips(target,x,y);
  hostState.shots[seat].push({x:x,y:y,result:res.result,sunkShip:res.sunkShip});
  if(fleetHealth(target).left===0){hostState.phase='over';hostState.winner=seat}
  else hostState.turn=1-seat;
- publishPublic();
+ publishPublic();return true;
 }
 function mpFire(){if(!G.target||G.turn!==0)return;var x=G.target.x,y=G.target.y;G.target=null;SFX.launch();
- if(MP.isHost)hostResolveShot(0,x,y);
- else roomRef('intents/1').set({type:'shot',x:x,y:y,ts:Date.now()});
+ var before=G.myShots.length;
+ if(MP.isHost){if(!hostState)restoreHostState().then(function(){hostResolveShot(0,x,y)});
+  else hostResolveShot(0,x,y)}
+ else{var send=function(){roomRef('intents/1').set({type:'shot',x:x,y:y,ts:Date.now()})
+   .catch(function(e){toast('Shot not sent: '+((e&&e.message)||'check internet'))})};
+  send();
+  setTimeout(function(){if(G&&G.mode==='mp'&&G.phase==='battle'&&G.turn===0&&G.myShots.length===before){
+   msg('No answer from host yet — resending shot at '+coord(x,y)+'…');send()}},4000);
+ }
  msg('Shot fired at '+coord(x,y)+'…');renderAll()}
 function mpRematch(){if(MP.isHost)hostRematch();
  else{roomRef('intents/1').set({type:'rematch',ts:Date.now()});toast('Rematch requested')}}
@@ -2495,8 +2555,8 @@ function hostRematch(){hostState={fleets:[null,null],shots:[[],[]],turn:0,phase:
 var lastPubTs=0;
 function applyPublic(){var p=MP.pub;if(!p||!G||G.mode!=='mp')return;
  var prevMy=G.myShots.length,prevFoe=G.foeShots.length;
- G.myShots=(p.shots&&p.shots[MP.seat])||[];
- G.foeShots=(p.shots&&p.shots[1-MP.seat])||[];
+ G.myShots=normArr(p.shots&&p.shots[MP.seat]);
+ G.foeShots=normArr(p.shots&&p.shots[1-MP.seat]);
  /* reflect foe hits on my ships */
  G.myShips.forEach(function(s){s.hits=s.hits.map(function(){return false})});
  G.foeShots.forEach(function(sh){applyShotToShips(G.myShips,sh.x,sh.y)});
