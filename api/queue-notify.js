@@ -67,7 +67,7 @@ module.exports = async (req, res) => {
     }
 
     const code = roomData.meta.code || room;
-    const url = '__BATTLESHIP_LIVE_URL__?room=' + code;
+    const url = 'https://battleship-green.vercel.app?room=' + code;
 
     const out = await sendPush(admin, db, [uid], {
       // Data-only on purpose: a notification payload is auto-displayed by
