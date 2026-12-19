@@ -2426,7 +2426,7 @@ var VC_BASE_ICE=[{ urls:'stun:stun.l.google.com:19302' },{ urls:'stun:stun.expre
 </script>
 <script>
 /* Battleship glue */
-var BATTLESHIP_BUILD='2026-12-18h'; var VC_BUILD='2026-12-15a';
+var BATTLESHIP_BUILD='2026-12-18i'; var VC_BUILD='2026-12-15a';
 var MP_LIVE_BASE='https://battleship-green.vercel.app';
 function $(id){return document.getElementById(id)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -2446,18 +2446,29 @@ var STATS=JSON.parse(localStorage.getItem('battleship.stats.v1')||'{"wins":0,"lo
 function saveStats(){localStorage.setItem('battleship.stats.v1',JSON.stringify(STATS));
  $('homeStats').textContent='Record: '+STATS.wins+'W – '+STATS.losses+'L · accuracy '+(STATS.shots?Math.round(100*STATS.hits/STATS.shots):0)+'%';}
 /* ---------- WebAudio synthesized SFX ---------- */
-var AC=null;function ac(){if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}}if(AC&&AC.state==='suspended')AC.resume();return AC}
+var AC=null;
+function masterOut(c){if(!c._master){var g=c.createGain();g.gain.value=.95;
+ try{var comp=c.createDynamicsCompressor();comp.threshold.value=-14;comp.knee.value=22;comp.ratio.value=8;comp.attack.value=.003;comp.release.value=.24;
+ g.connect(comp);comp.connect(c.destination)}catch(e){g.connect(c.destination)}
+ c._master=g}return c._master}
+function ac(){if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}}
+ if(AC&&AC.state==='suspended'){var pr=AC.resume();if(pr&&pr.catch)pr.catch(function(){})}return AC}
+/* Android Chrome: unlock/resume audio on the actual tap gesture */
+['pointerdown','touchstart','click'].forEach(function(ev){
+ document.addEventListener(ev,function(){var c=ac();if(!c)return;
+  try{var b=c.createBuffer(1,1,c.sampleRate),src=c.createBufferSource();
+  src.buffer=b;src.connect(masterOut(c));src.start(0)}catch(e){}},{passive:true})});
 function tone(f0,f1,dur,type,vol,when){if(!SET.sound)return;var c=ac();if(!c)return;var t=c.currentTime+(when||0);
  var o=c.createOscillator(),g=c.createGain();o.type=type||'sine';o.frequency.setValueAtTime(f0,t);
  o.frequency.exponentialRampToValueAtTime(Math.max(20,f1),t+dur);
  g.gain.setValueAtTime(vol||.15,t);g.gain.exponentialRampToValueAtTime(.0001,t+dur);
- o.connect(g).connect(c.destination);o.start(t);o.stop(t+dur+.02)}
+ o.connect(g).connect(masterOut(c));o.start(t);o.stop(t+dur+.02)}
 function noise(dur,vol,freq,when){if(!SET.sound)return;var c=ac();if(!c)return;var t=c.currentTime+(when||0);
  var len=c.sampleRate*dur,buf=c.createBuffer(1,len,c.sampleRate),d=buf.getChannelData(0);
  for(var i=0;i<len;i++)d[i]=(Math.random()*2-1)*(1-i/len);
  var src=c.createBufferSource();src.buffer=buf;var f=c.createBiquadFilter();f.type='lowpass';f.frequency.value=freq||800;
  var g=c.createGain();g.gain.setValueAtTime(vol||.3,t);g.gain.exponentialRampToValueAtTime(.0001,t+dur);
- src.connect(f).connect(g).connect(c.destination);src.start(t)}
+ src.connect(f).connect(g).connect(masterOut(c));src.start(t)}
 /* Layered synthesized sounds: filtered noise + oscillator envelopes.
    No cartoon beeps; mute (SET.sound) respected by every entry. */
 function noiseBuf(c,dur){var len=Math.max(1,c.sampleRate*dur|0),buf=c.createBuffer(1,len,c.sampleRate),d=buf.getChannelData(0),last=0;
@@ -2469,26 +2480,86 @@ function noiseHit(dur,vol,type,f0,f1,when,q){if(!SET.sound)return;var c=ac();if(
  var g=c.createGain();g.gain.setValueAtTime(.001,t);
  g.gain.exponentialRampToValueAtTime(vol,t+Math.min(.06,dur*.25));
  g.gain.exponentialRampToValueAtTime(.0001,t+dur);
- src.connect(f).connect(g).connect(c.destination);src.start(t);src.stop(t+dur+.02)}
+ src.connect(f).connect(g).connect(masterOut(c));src.start(t);src.stop(t+dur+.02)}
 var SFX={
  click:function(){noiseHit(.05,.05,'bandpass',1800,900,0,2);tone(420,300,.05,'triangle',.025)},
  sonar:function(){tone(1180,1170,.55,'sine',.07);tone(1180,1170,.5,'sine',.035,.62);tone(590,585,.4,'sine',.02)},
- launch:function(){if(!SET.sound)return;
-  noiseHit(1.1,.36,'bandpass',260,2900,0,.8);
-  noiseHit(1.1,.2,'lowpass',500,140,0,.6);
-  tone(52,205,1.05,'sawtooth',.1);tone(300,1450,.8,'triangle',.04);
-  tone(1900,680,.42,'sine',.035,.62);tone(1250,520,.4,'sine',.02,.66)},
+ launch:function(incoming,dur){if(!SET.sound)return;var c=ac();if(!c)return;
+  dur=dur||1.15;var t=c.currentTime,vol=incoming?.72:1;
+  /* --- ignition crack + thump --- */
+  noiseHit(.09,.55*vol,'highpass',1400,4200,0,.7);
+  noiseHit(.22,.5*vol,'lowpass',900,180,0,.8);
+  tone(96,38,.28,'sine',.4*vol);
+  /* --- deep rocket roar: brown-ish noise, lowpass closing as it recedes --- */
+  (function(){var src=c.createBufferSource();src.buffer=noiseBuf(c,dur+.1);
+   var f=c.createBiquadFilter();f.type='lowpass';f.Q.value=.6;
+   f.frequency.setValueAtTime(incoming?520:980,t);
+   f.frequency.exponentialRampToValueAtTime(240,t+dur*.62);
+   f.frequency.exponentialRampToValueAtTime(150,t+dur);
+   var g=c.createGain();g.gain.setValueAtTime(.001,t);
+   g.gain.exponentialRampToValueAtTime(.68*vol,t+.07);
+   g.gain.setValueAtTime(.68*vol,t+dur*.34);
+   g.gain.exponentialRampToValueAtTime(.3*vol,t+dur*.72);
+   g.gain.exponentialRampToValueAtTime(.0001,t+dur);
+   src.connect(f).connect(g).connect(masterOut(c));src.start(t);src.stop(t+dur+.05)})();
+  /* --- in-flight rushing whoosh: bandpass sweep up over the arc,
+         doppler pitch fall as it passes overhead --- */
+  (function(){var src=c.createBufferSource();src.buffer=noiseBuf(c,dur+.1);
+   var f=c.createBiquadFilter();f.type='bandpass';f.Q.value=1.15;
+   f.frequency.setValueAtTime(360,t);
+   f.frequency.exponentialRampToValueAtTime(3300,t+dur*.55);
+   f.frequency.exponentialRampToValueAtTime(820,t+dur);
+   var g=c.createGain();g.gain.setValueAtTime(.001,t);
+   g.gain.exponentialRampToValueAtTime(.34*vol,t+dur*.3);
+   g.gain.exponentialRampToValueAtTime(.42*vol,t+dur*.58);
+   g.gain.exponentialRampToValueAtTime(.0001,t+dur);
+   src.connect(f).connect(g).connect(masterOut(c));src.start(t);src.stop(t+dur+.05)})();
+  /* --- motor rumble undertone --- */
+  tone(54,112,dur*.55,'sawtooth',.075*vol);
+  tone(112,63,dur*.45,'sawtooth',.06*vol,dur*.55);
+  /* --- descent scream: whistle rising into impact, cut at impact --- */
+  (function(){var o=c.createOscillator(),g=c.createGain(),t0=t+dur*.58;
+   o.type='sine';o.frequency.setValueAtTime(incoming?760:980,t0);
+   o.frequency.exponentialRampToValueAtTime(incoming?2900:2300,t+dur);
+   g.gain.setValueAtTime(.0001,t0);
+   g.gain.exponentialRampToValueAtTime((incoming?.075:.05)*vol,t+dur*.9);
+   g.gain.exponentialRampToValueAtTime(.0001,t+dur);
+   o.connect(g).connect(masterOut(c));o.start(t0);o.stop(t+dur+.02)})();
+  /* air hiss on descent */
+  noiseHit(dur*.42,.13*vol,'bandpass',2400,5200,dur*.58,1.6)},
  splash:function(){noiseHit(.6,.3,'lowpass',1600,380);noiseHit(.35,.16,'bandpass',900,500,.08,1.2);
   tone(240,80,.35,'sine',.05)},
- boom:function(){noiseHit(.14,.4,'highpass',900,2400,0,.7);
-  noiseHit(.95,.55,'lowpass',520,70);tone(105,32,.85,'sine',.42);tone(58,30,.9,'triangle',.25,.03)},
- sunk:function(){noiseHit(.16,.45,'highpass',800,2200,0,.7);
-  noiseHit(1.9,.7,'lowpass',620,45);tone(88,24,1.8,'sine',.55);tone(46,22,2,'triangle',.35,.04);
-  noiseHit(.8,.4,'lowpass',420,70,.32);tone(70,28,.9,'sine',.35,.32);
-  noiseHit(.7,.3,'lowpass',360,60,.62);
-  tone(140,62,1.5,'sawtooth',.045,.95);tone(97,48,1.4,'triangle',.05,1.1);
-  tone(210,90,1.1,'sawtooth',.025,1.25);
-  for(var i=0;i<7;i++)tone(320+Math.random()*260,760+Math.random()*420,.16,'sine',.022,1.15+i*.22)},
+ boom:function(){if(!SET.sound)return;
+  /* initial crack/snap */
+  noiseHit(.07,.6,'highpass',1800,5200,0,.7);
+  noiseHit(.16,.5,'bandpass',900,2600,.01,.9);
+  /* concussive body + sub drop */
+  noiseHit(1.05,.72,'lowpass',640,58);
+  tone(128,29,.95,'sine',.58);tone(64,26,1.05,'triangle',.34,.02);
+  /* rolling rumble tail */
+  noiseHit(1.5,.3,'lowpass',260,52,.12,.6);
+  noiseHit(.7,.26,'lowpass',420,80,.3);
+  /* debris crackle + secondary pops */
+  for(var i=0;i<9;i++)noiseHit(.05,.1+Math.random()*.12,'highpass',2400,4800,.14+Math.random()*.85,.8);
+  noiseHit(.3,.3,'lowpass',480,90,.48);tone(84,36,.4,'sine',.26,.48);
+  noiseHit(.24,.2,'lowpass',400,80,.78)},
+ sunk:function(){if(!SET.sound)return;
+  /* bigger crack, deeper/longer concussion */
+  noiseHit(.09,.68,'highpass',1600,5200,0,.7);
+  noiseHit(.2,.58,'bandpass',800,2400,.01,.9);
+  noiseHit(2.1,.85,'lowpass',700,40);
+  tone(104,21,2,'sine',.68);tone(52,20,2.2,'triangle',.42,.03);
+  /* secondary explosions rolling through the ship */
+  noiseHit(.9,.52,'lowpass',520,62,.3);tone(82,27,1,'sine',.44,.3);
+  noiseHit(.8,.42,'lowpass',440,56,.62);tone(72,25,.9,'sine',.36,.62);
+  noiseHit(.65,.3,'lowpass',380,52,.98);
+  /* long rumble + debris rain */
+  noiseHit(2.4,.34,'lowpass',240,44,.15,.6);
+  for(var i=0;i<16;i++)noiseHit(.05,.09+Math.random()*.13,'highpass',2200,5000,.18+Math.random()*1.5,.8);
+  /* hull groan + bubbles as she goes down */
+  tone(146,58,1.6,'sawtooth',.05,1);tone(99,45,1.5,'triangle',.055,1.15);
+  tone(215,88,1.15,'sawtooth',.028,1.3);
+  for(var j=0;j<7;j++)tone(320+Math.random()*260,780+Math.random()*420,.16,'sine',.022,1.25+j*.22)},
  win:function(){[392,523,659,784].forEach(function(f,i){tone(f,f,.5,'triangle',.09,i*.17)});noiseHit(.5,.05,'bandpass',1200,2400,.1,1)},
  lose:function(){[330,262,196,147].forEach(function(f,i){tone(f,f*.94,.55,'triangle',.09,i*.2)});noiseHit(1.1,.12,'lowpass',400,90,.1)},
  place:function(){noiseHit(.16,.14,'lowpass',700,240);tone(180,120,.14,'sine',.06)}};
@@ -2672,7 +2743,7 @@ function applyShotToShips(ships,x,y){
 function fireSolo(){
  if(!G.target||G.turn!==0||G.anim)return;
  var x=G.target.x,y=G.target.y;G.target=null;G.anim=true;renderAll();
- SFX.launch();
+ SFX.launch(false,(sceneOK&&G.view3d&&!G.showMine)?1.15:.5);
  var res=applyShotToShips(G.foeShips,x,y);
  var shot={x:x,y:y,result:res.result,sunkShip:res.sunkShip||null};
  var animated=sceneOK&&G.view3d&&!G.showMine;
@@ -2695,7 +2766,7 @@ function aiTurn(){if(!G||G.phase!=='battle')return;
  G.foeShots.forEach(function(sh){Engine.fire(board,sh.x,sh.y)});
  var view=Engine.publicView(board);
  var shot=Engine.createAI({difficulty:G.difficulty,profile:PROFILE}).nextShot(view);
- G.showMine=true;renderAll();SFX.launch();G.anim=true;
+ G.showMine=true;renderAll();SFX.launch(true,(sceneOK&&G.view3d)?1.15:.5);G.anim=true;
  var res=applyShotToShips(G.myShips,shot.x,shot.y);
  var rec={x:shot.x,y:shot.y,result:res.result,sunkShip:res.sunkShip||null};
  var animated=sceneOK&&G.view3d;
@@ -3034,7 +3105,7 @@ function hostResolveShot(seat,x,y){if(!hostState||hostState.phase!=='battle'||ho
  else hostState.turn=1-seat;
  publishPublic();return true;
 }
-function mpFire(){if(!G.target||G.turn!==0)return;var x=G.target.x,y=G.target.y;G.target=null;SFX.launch();
+function mpFire(){if(!G.target||G.turn!==0)return;var x=G.target.x,y=G.target.y;G.target=null;ac();SFX.launch(false,1.15);
  var before=G.myShots.length;
  if(MP.isHost){if(!hostState)restoreHostState().then(function(){hostResolveShot(0,x,y)});
   else hostResolveShot(0,x,y)}
@@ -3078,7 +3149,7 @@ function applyPublic(){var p=MP.pub;if(!p||!G||G.mode!=='mp')return;
     if(G&&G._pubPending){G._pubPending=false;applyPublic()}return}
    var item=newShots.shift(),sh=item.shot;
    G.showMine=!item.mine;G._hideShot={mine:item.mine,x:sh.x,y:sh.y};
-   if(!item.mine)SFX.launch();
+   if(!item.mine)SFX.launch(true,1.15);
    msg(item.mine?'Shot fired at '+coord(sh.x,sh.y)+'…':'Incoming! Enemy firing…');
    renderAll();
    try{BattleScene.fireAnimation(sh.x,sh.y,sh.result,function(){
