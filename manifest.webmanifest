@@ -1,0 +1,17 @@
+{
+  "background_color": "#06283d",
+  "description": "Battleship in 3D — smart AI that learns your placement style, friends multiplayer with voice chat. No ads.",
+  "display": "standalone",
+  "icons": [
+    {"purpose":"any","sizes":"192x192","src":"icon-192.png","type":"image/png"},
+    {"purpose":"any","sizes":"512x512","src":"icon-512.png","type":"image/png"},
+    {"purpose":"maskable","sizes":"512x512","src":"icon-512.png","type":"image/png"}
+  ],
+  "id": "./index.html",
+  "name": "Battleship",
+  "orientation": "portrait",
+  "scope": "./",
+  "short_name": "Battleship",
+  "start_url": "__BATTLESHIP_LIVE_URL__",
+  "theme_color": "#06283d"
+}
