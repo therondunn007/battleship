@@ -114,6 +114,14 @@
       "$handle": {
         ".write": "auth != null && ((!data.exists() && newData.val() === auth.uid) || data.val() === auth.uid)"
       }
+    },
+    "battleshipInvites": {
+      "$uid": {
+        ".read": "auth != null && auth.uid == $uid",
+        "$inviteId": {
+          ".write": "auth != null && (!newData.exists() ? auth.uid == $uid : true)"
+        }
+      }
     }
   }
 }

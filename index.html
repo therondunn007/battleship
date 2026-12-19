@@ -2119,7 +2119,7 @@ var VC_BASE_ICE=[{ urls:'stun:stun.l.google.com:19302' },{ urls:'stun:stun.expre
 </script>
 <script>
 /* Battleship glue */
-var BATTLESHIP_BUILD='2026-12-18c'; var VC_BUILD='2026-12-15a';
+var BATTLESHIP_BUILD='2026-12-18d'; var VC_BUILD='2026-12-15a';
 var MP_LIVE_BASE='https://battleship-green.vercel.app';
 function $(id){return document.getElementById(id)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -2689,7 +2689,7 @@ $('friendsBtn').onclick=function(){ensureName(function(){overlay('friendsOverlay
    b.onclick=function(){createBattle();setTimeout(function(){
     MP.db.ref('battleshipInvites/'+uid).push({name:MYNAME,code:MP.code,ts:Date.now()});
     toast('Invite sent')},800)};
-   d.appendChild(b);$('friendList').appendChild(d)})})})})};
+   d.appendChild(b);$('friendList').appendChild(d)})}).catch(function(e){$('friendList').innerHTML='<p class="mut">Could not load friends: '+esc((e&&e.message)||'connection problem')+' — close and try again.</p>'})})})};
 $('friendSearchBtn').onclick=function(){var h=handleOf($('friendSearch').value);
  if(!h)return;mpConnect().then(function(){
   MP.db.ref('battleshipHandles/'+h).once('value').then(function(s){
