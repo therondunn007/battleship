@@ -2119,7 +2119,7 @@ var VC_BASE_ICE=[{ urls:'stun:stun.l.google.com:19302' },{ urls:'stun:stun.expre
 </script>
 <script>
 /* Battleship glue */
-var BATTLESHIP_BUILD='2026-12-18e'; var VC_BUILD='2026-12-15a';
+var BATTLESHIP_BUILD='2026-12-18f'; var VC_BUILD='2026-12-15a';
 var MP_LIVE_BASE='https://battleship-green.vercel.app';
 function $(id){return document.getElementById(id)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -2284,14 +2284,14 @@ function applyShotToShips(ships,x,y){
   for(var j=0;j<cells.length;j++)if(cells[j].x===x&&cells[j].y===y){
    s.hits[j]=true;var sunk=s.hits.every(Boolean);
    return{result:sunk?'sunk':'hit',ship:s,sunkShip:sunk?JSON.parse(JSON.stringify(s)):null}}}
- return{result:'miss'};
+ return{result:'miss',ship:null,sunkShip:null};
 }
 function fireSolo(){
  if(!G.target||G.turn!==0||G.anim)return;
  var x=G.target.x,y=G.target.y;G.target=null;G.anim=true;renderAll();
  SFX.launch();
  var res=applyShotToShips(G.foeShips,x,y);
- var shot={x:x,y:y,result:res.result,sunkShip:res.sunkShip};
+ var shot={x:x,y:y,result:res.result,sunkShip:res.sunkShip||null};
  var done=function(){G.anim=false;G.myShots.push(shot);STATS.shots++;if(res.result!=='miss')STATS.hits++;saveStats();
   if(res.result==='miss'){SFX.splash();msg('💦 Miss at '+coord(x,y)+'. Enemy firing…')}
   else if(res.result==='sunk'){SFX.sunk();msg('💥 You sank their <b>'+res.ship.name+'</b>!')}
@@ -2309,7 +2309,7 @@ function aiTurn(){if(!G||G.phase!=='battle')return;
  var shot=Engine.createAI({difficulty:G.difficulty,profile:PROFILE}).nextShot(view);
  G.showMine=true;renderAll();SFX.launch();G.anim=true;
  var res=applyShotToShips(G.myShips,shot.x,shot.y);
- var rec={x:shot.x,y:shot.y,result:res.result,sunkShip:res.sunkShip};
+ var rec={x:shot.x,y:shot.y,result:res.result,sunkShip:res.sunkShip||null};
  var done=function(){G.anim=false;G.foeShots.push(rec);
   if(res.result==='miss'){SFX.splash();msg('💦 Enemy missed at '+coord(shot.x,shot.y)+'. Your turn!')}
   else if(res.result==='sunk'){SFX.sunk();msg('💥 Enemy sank your <b>'+res.ship.name+'</b>! Your turn.')}
@@ -2398,6 +2398,14 @@ function savedRoom(){try{var r=JSON.parse(localStorage.getItem('battleship.room.
  if(r&&r.code&&Date.now()-(r.ts||0)<7*864e5)return r}catch(e){}return null}
 function clearSavedRoom(){try{localStorage.removeItem('battleship.room.v1')}catch(e){}}
 function roomRef(p){return MP.db.ref('battleshipRooms/'+MP.code+(p?'/'+p:''))}
+/* Firebase set() rejects any undefined anywhere in the value. Strip
+   undefined recursively (object keys dropped, array holes -> null)
+   before every room write so one missing field can't kill a publish. */
+function fbClean(v){if(v===undefined)return null;
+ if(Array.isArray(v))return v.map(function(x){return x===undefined?null:fbClean(x)});
+ if(v&&typeof v==='object'){var o={};Object.keys(v).forEach(function(k){
+  if(v[k]!==undefined)o[k]=fbClean(v[k])});return o}
+ return v}
 function genCode(){var c='',A='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
  for(var i=0;i<4;i++)c+=A[Math.floor(Math.random()*A.length)];return c}
 function ensureName(cb){if(MYNAME)return cb();
@@ -2418,7 +2426,7 @@ function createBattle(){ensureName(function(){mpConnect().then(function(){
   var meta={hostUid:MP.uid,hostName:MYNAME||'Admiral',status:'lobby',created:Date.now(),game:'battleship'};
   return MP.db.ref('battleshipRooms/'+MP.code+'/meta').once('value').then(function(s){
    if(s.exists()){if(n<5)return attempt(n+1);throw new Error('could not get a fresh code')}
-   return roomRef('meta').set(meta)
+   return roomRef('meta').set(fbClean(meta))
     .then(function(){return roomRef('players/0').set({uid:MP.uid,name:MYNAME||'Admiral'})})
     .then(function(){return MP.db.ref('battleshipOpenTables/'+MP.code)
       .set({hostUid:MP.uid,hostName:meta.hostName,created:Date.now(),game:'battleship'})})
@@ -2516,7 +2524,7 @@ function normHostState(hs){if(!hs)return null;
  hs.ready=[!!(hs.ready&&hs.ready[0]),!!(hs.ready&&hs.ready[1])];
  hs.turn=hs.turn===1?1:0;hs.phase=hs.phase||'place';return hs}
 function saveHostBackup(){if(MP.isHost&&hostState&&MP.code)
- roomRef('hostBackup').set(JSON.parse(JSON.stringify(hostState))).catch(function(){})}
+ roomRef('hostBackup').set(fbClean(hostState)).catch(function(){})}
 function restoreHostState(){if(!MP.isHost||!MP.code)return Promise.resolve(hostState);
  if(hostState&&hostState.phase==='battle')return Promise.resolve(hostState);
  if(hostRestorePromise)return hostRestorePromise;
@@ -2556,7 +2564,7 @@ function sendIntent(obj,label){syncUid();
  /* Rules allow intents/1 only when players/1.uid == auth.uid. If the
     anonymous uid drifted since join, repair players/1 first (rules allow
     rewriting your own seat) or the intent is silently PERMISSION_DENIED. */
- var write=function(){return roomRef('intents/1').set(obj)};
+ var write=function(){return roomRef('intents/1').set(fbClean(obj))};
  return roomRef('players/1').once('value').then(function(s){
   var occ=s.val();
   if(occ&&occ.uid!==MP.uid)
@@ -2578,7 +2586,7 @@ function mpReady(){PROFILE=Engine.updateProfile(PROFILE,engineShips(G.myShips));
    $('placeUI').classList.remove('hidden');renderAll();
    toast('Fleet not sent: '+((e&&e.message)||'check internet')+' — tap Ready again');
    msg('⚠️ Fleet not sent — check your connection and tap Ready again.')};
- roomRef('fleets/'+MP.uid).set(fleet).then(function(){
+ roomRef('fleets/'+MP.uid).set(fbClean(fleet)).then(function(){
   if(MP.isHost){hostState=hostState||{fleets:[null,null],shots:[[],[]],turn:0,phase:'place',ready:[false,false]};
    hostState.fleets[0]=fleet;hostState.ready[0]=true;
    $('placeUI').classList.add('hidden');
@@ -2617,7 +2625,7 @@ function publicState(){var hs=hostState;
   ready:hs.ready,ts:Date.now()}}
 var pubErrShown=false;
 function publishPublic(){if(MP.isHost&&hostState){
- roomRef('public').set(publicState()).catch(function(e){
+ roomRef('public').set(fbClean(publicState())).catch(function(e){
   if(!pubErrShown){pubErrShown=true;
    toast('Battle update not sent: '+((e&&e.message)||'check internet'))}});
  saveHostBackup()}}
@@ -2626,7 +2634,7 @@ function hostResolveShot(seat,x,y){if(!hostState||hostState.phase!=='battle'||ho
  if(hostState.shots[seat].some(function(s){return s.x===x&&s.y===y}))return false;
  var target=hostState.fleets[1-seat];
  var res=applyShotToShips(target,x,y);
- hostState.shots[seat].push({x:x,y:y,result:res.result,sunkShip:res.sunkShip});
+ hostState.shots[seat].push({x:x,y:y,result:res.result,sunkShip:res.sunkShip||null});
  if(fleetHealth(target).left===0){hostState.phase='over';hostState.winner=seat}
  else hostState.turn=1-seat;
  publishPublic();return true;
@@ -2719,7 +2727,7 @@ $('friendsBtn').onclick=function(){ensureName(function(){overlay('friendsOverlay
    d.innerHTML='<span style="align-self:center"><b>'+esc(v[uid].name)+'</b></span>';
    var b=document.createElement('button');b.textContent='Invite to battle';
    b.onclick=function(){createBattle();setTimeout(function(){
-    MP.db.ref('battleshipInvites/'+uid).push({name:MYNAME,code:MP.code,ts:Date.now()});
+    MP.db.ref('battleshipInvites/'+uid).push({name:MYNAME||'Admiral',code:MP.code,ts:Date.now()});
     toast('Invite sent')},800)};
    d.appendChild(b);$('friendList').appendChild(d)})}).catch(function(e){$('friendList').innerHTML='<p class="mut">Could not load friends: '+esc((e&&e.message)||'connection problem')+' — close and try again.</p>'})})})};
 $('friendSearchBtn').onclick=function(){var h=handleOf($('friendSearch').value);
@@ -2738,7 +2746,7 @@ $('voiceBtn').onclick=function(){overlay('chatOverlay',true)};
 $('chatSend').onclick=function(){var t=$('chatInput').value.trim();if(!t||!MP.code)return;
  roomRef('chat').push({uid:MP.uid,name:MYNAME||'Admiral',text:t,ts:Date.now()});$('chatInput').value=''};
 $('nudgeBtn').onclick=function(){if(!MP.code)return toast('Nudge works in friend battles');
- roomRef('nudges').push({from:MP.uid,name:MYNAME,ts:Date.now()});
+ roomRef('nudges').push({from:MP.uid,name:MYNAME||'Admiral',ts:Date.now()});
  fetch('/api/nudge-notify',{method:'POST',headers:{'Content-Type':'application/json'},
   body:JSON.stringify({code:MP.code,game:'battleship',name:MYNAME})}).catch(function(){});
  toast('Nudge sent')};
