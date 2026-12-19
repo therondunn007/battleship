@@ -27,24 +27,88 @@ input,select{font:inherit;padding:12px;border-radius:12px;border:1px solid var(-
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 @media(max-width:560px){.grid2{grid-template-columns:1fr}}
 #sceneWrap{position:relative;border-radius:18px;overflow:hidden;border:1px solid var(--line);background:#07304a;height:min(46dvh,520px);min-height:280px}
-#placeUI,#battleUI{position:sticky;bottom:8px;z-index:20;background:rgba(4,28,44,.94);border:1px solid var(--line);border-radius:16px;padding:8px;box-shadow:0 8px 28px rgba(0,0,0,.35)}
+#placeUI,#battleUI{position:static;background:rgba(4,28,44,.94);border:1px solid var(--line);border-radius:16px;padding:8px;box-shadow:0 8px 28px rgba(0,0,0,.35)}
 #placeUI p,#battleUI p{margin:8px 0 0}
-@media(max-width:560px){#app{padding:6px 8px 24px}.topbar{padding:2px}.topbar h1{font-size:21px}.topbar button{padding:9px 12px}.scoreStrip{margin:6px 0}.score{padding:7px 9px}.score b{font-size:15px}.score .bar{margin-top:4px}#sceneWrap{height:min(40dvh,380px);min-height:260px}#msg{font-size:15px;min-height:36px;padding:6px 2px}.shipPick{gap:5px;margin:2px 0 6px}.shipPick button{padding:8px 4px;font-size:13px}#placeUI .row button,#battleUI .row button{padding:10px 5px}#readyBtn,#fireBtn{padding:11px}#sceneWrap #sceneHud{font-size:13px;max-width:58%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#sceneWrap #sceneBtns{top:46px}#sceneWrap #sceneBtns button{padding:6px 8px;font-size:12px}}
+@media(max-width:560px){#app{padding:6px 8px 24px}.topbar{padding:2px}.topbar h1{font-size:21px}.topbar button{padding:9px 12px}.scoreStrip{margin:6px 0}.score{padding:7px 9px}.score b{font-size:15px}.score .bar{margin-top:4px}#sceneWrap{height:min(40dvh,380px);min-height:260px}#msg{font-size:15px;min-height:36px;padding:6px 2px}.shipPick{gap:5px;margin:2px 0 6px}.shipPick button{padding:8px 4px;font-size:13px}#placeUI .row button,#battleUI .row button{padding:10px 5px}#readyBtn,#fireBtn{padding:11px}}
 #sceneWrap canvas{display:block;width:100%;height:100%;touch-action:none}
-#sceneHud{position:absolute;left:8px;top:8px;background:rgba(3,20,31,.72);padding:6px 10px;border-radius:10px;font-weight:700;font-size:14px;pointer-events:none}
-#sceneBtns{position:absolute;right:8px;top:8px;display:flex;gap:6px}
-#sceneBtns button{padding:7px 10px;font-size:13px;background:rgba(3,20,31,.8)}
-#shotBanner{position:absolute;left:50%;top:16%;transform:translateX(-50%) scale(.92);z-index:30;
+#sceneHud{font-weight:700;font-size:13px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#gameBar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;background:rgba(10,52,77,.88);
+ border:1px solid var(--line);border-radius:14px;padding:6px;margin:6px 0}
+#gameBar button{padding:7px 9px;font-size:13px;white-space:nowrap}
+@media(max-width:560px){#sceneHud{display:none}#voiceWho{display:none}
+ #gameBar{gap:5px;padding:5px}#gameBar button{padding:7px 8px;font-size:12.5px}}
+#viewSeg{display:flex;gap:4px}
+#viewSeg button{background:#06283d;border:1px solid var(--line)}
+#viewSeg button.sel{background:var(--gold);color:#231a00;border-color:var(--gold)}
+#voiceBar{display:flex;align-items:center;gap:6px;margin-left:auto}
+#voiceWho{font-size:12px;color:var(--mut);max-width:110px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#shotBanner{position:fixed;left:50%;top:18%;transform:translateX(-50%) scale(.92);z-index:30;
  background:rgba(3,20,31,.82);border:2px solid var(--gold);border-radius:16px;padding:12px 20px;
  font-size:26px;font-weight:900;text-align:center;white-space:nowrap;opacity:0;pointer-events:none;
  transition:opacity .18s,transform .18s;box-shadow:0 10px 34px rgba(0,0,0,.5)}
 #shotBanner.on{opacity:1;transform:translateX(-50%) scale(1);pointer-events:auto}
 #shotBanner small{display:block;font-size:12px;font-weight:700;color:var(--mut);margin-top:3px}
-.board{display:grid;grid-template-columns:repeat(10,1fr);gap:3px;max-width:520px;margin:10px auto}
-.cell{aspect-ratio:1;border-radius:6px;background:#0b4a6e;border:1px solid #17658f;display:flex;align-items:center;justify-content:center;font-size:clamp(13px,4vw,20px);padding:0;min-height:30px}
-.cell.ship{background:#5b6b76}.cell.hit{background:#a83226}.cell.miss{background:#083a57;color:#bfe6ff}
-.cell.sunk{background:#5e1712}.cell.target{outline:3px solid var(--gold);outline-offset:-3px}
+/* Classic 2D pegboard: enemy target board on top, your fleet below,
+   both visible at once like the tabletop game. Side by side unfolded. */
+#board2d{background:linear-gradient(160deg,#0d4d73,#073453 55%,#052a44);border:2px solid #1d6b99;
+ border-radius:18px;padding:8px 8px 10px;margin:6px 0;box-shadow:inset 0 2px 0 rgba(255,255,255,.14),inset 0 -8px 18px rgba(0,0,0,.35),0 8px 24px rgba(0,0,0,.3)}
+.classicHead{display:flex;align-items:center;gap:8px;margin:0 2px 6px}
+.classicHead b{flex:1;font-size:15px;letter-spacing:.4px}
+.classicHead button{padding:7px 12px;font-size:13px;background:rgba(3,20,31,.75)}
+#classicBoards{display:flex;flex-direction:column;align-items:center;gap:8px}
+.pegBoard{width:100%;max-width:252px}
+.pegBoard.mine{max-width:210px}
+#classicBoards.place .pegBoard.enemy{display:none}
+#classicBoards.place .pegBoard.mine{max-width:272px}
+.pegBoard h3{margin:0 0 4px;font-size:14px;text-align:center;letter-spacing:.3px}
+.pegBoard h3 .mut{font-weight:600;font-size:12px}
+.pegGrid{display:grid;grid-template-columns:15px repeat(10,1fr);gap:2px;
+ background:linear-gradient(180deg,#0a5c8c,#084a73);border:1px solid #2a86b8;border-radius:10px;padding:5px;
+ box-shadow:inset 0 2px 8px rgba(0,0,0,.45)}
+.coord{display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;color:#cfeeff;min-height:12px}
+.cell{aspect-ratio:1;border-radius:4px;padding:0;min-height:0;position:relative;
+ background:radial-gradient(circle at 50% 50%,#04263d 0 26%,#0b5a89 30%,#0d6aa0 100%);
+ border:1px solid rgba(120,205,250,.35);display:flex;align-items:center;justify-content:center}
+/* Original plastic ships: one gray molded piece spanning its cells,
+   a peg hole in every segment. */
+.cell.ship{background:radial-gradient(circle at 50% 50%,#04263d 0 26%,#0b5a89 30%,#0d6aa0 100%);border-color:rgba(120,205,250,.35)}
+.cell.ship::before{content:'';position:absolute;z-index:1;
+ background:linear-gradient(180deg,#b8c7d1,#7d939f 45%,#5a6f7b 80%,#465862);
+ box-shadow:inset 0 1px 0 rgba(255,255,255,.65),inset 0 -2px 3px rgba(0,0,0,.4),0 1px 2px rgba(0,0,0,.35)}
+.cell.ship.seg-h{--seg:1}.cell.ship[class*='seg-h']::before{top:13%;bottom:13%;left:-3px;right:-3px}
+.cell.ship[class*='seg-v']::before{left:13%;right:13%;top:-3px;bottom:-3px}
+.cell.ship.seg-h-start::before{left:16%;clip-path:polygon(0 50%,38% 0,100% 0,100% 100%,38% 100%)}
+.cell.ship.seg-h-end::before{right:10%;border-radius:3px 45% 45% 3px}
+.cell.ship.seg-v-start::before{top:16%;clip-path:polygon(50% 0,100% 38%,100% 100%,0 100%,0 38%)}
+.cell.ship.seg-v-end::before{bottom:10%;border-radius:3px 3px 45% 45%}
+.cell.ship::after{content:'';position:absolute;left:50%;top:50%;width:38%;height:38%;
+ transform:translate(-50%,-50%);border-radius:50%;z-index:2;
+ background:radial-gradient(circle at 50% 42%,#10181d 0 55%,#33424c 78%,#93aebd 100%);
+ box-shadow:inset 0 1px 2px #000,0 1px 0 rgba(255,255,255,.35)}
+.cell.ship.selShip::before{outline:2px solid var(--gold);outline-offset:-2px}
+.cell.ship.hit,.cell.ship.sunk,.cell.ship.sunkShip{background:radial-gradient(circle at 50% 50%,#04263d 0 26%,#0b5a89 30%,#0d6aa0 100%)}
+.cell.ship.sunk::before,.cell.ship.sunkShip::before{background:linear-gradient(180deg,#8d7a72,#5f4c46 55%,#3d2f2c)}
+.cell .peg{width:58%;height:58%;z-index:3;border-radius:50%;pointer-events:none;position:relative;z-index:2;
+ box-shadow:0 1px 2px rgba(0,0,0,.55),inset 0 -2px 3px rgba(0,0,0,.35)}
+.cell.hit .peg,.cell.sunk .peg{background:radial-gradient(circle at 35% 30%,#ffb3a6,#e8321f 55%,#8f1206)}
+.cell.miss .peg{background:radial-gradient(circle at 35% 30%,#ffffff,#d7e6ee 60%,#93aebd)}
+.cell.hit{background:radial-gradient(circle at 50% 50%,#5e1712 0 30%,#8f2b23 62%,#0d6aa0 100%)}
+.cell.sunk{border-color:#ff8a76}
+.cell .smoke{position:absolute;right:-2px;top:-7px;font-size:12px;z-index:4;pointer-events:none;
+ filter:grayscale(.4);opacity:.9;animation:smokeRise 1.6s ease-in-out infinite alternate}
+@keyframes smokeRise{from{transform:translateY(1px)}to{transform:translateY(-3px)}}
+@media(prefers-reduced-motion:reduce){.cell .smoke{animation:none}}
+.cell.target{outline:3px solid var(--gold);outline-offset:-3px;z-index:2}
 .cell.legal{background:#146c43}.cell.illegal{background:#7a2a24}
+@media(min-width:700px){#classicBoards{flex-direction:row;align-items:flex-start;justify-content:center}
+ .pegBoard,.pegBoard.mine{max-width:400px;flex:1}
+ #classicBoards.place .pegBoard.mine{max-width:460px}}
+#gameScreen.view2d .score{padding:6px 9px}
+#gameScreen.view2d #msg{min-height:30px;padding:4px 2px;font-size:15px}
+#gameScreen.view2d #battleUI{padding:6px}
+#gameScreen.view2d #battleUI p{margin:4px 0 0}
+#gameScreen.view2d #fireBtn{padding:9px}
+#gameScreen.view2d #battleUI .row button{padding:7px 5px}
 .shipPick{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
 .shipPick button{flex:1 1 30%;padding:10px 6px;font-size:14px}
 .shipPick button.sel{outline:3px solid var(--gold)}
@@ -82,7 +146,7 @@ label{font-weight:700;display:block;margin:10px 0 5px}
    <p></p><button class="btn-gold hidden" id="resumeBtn" style="width:100%"></button>
    <p class="small mut" id="homeStats"></p>
   </div>
-  <div class="card"><h2>How it works</h2><p class="mut">Carrier 5 · Battleship 4 · Cruiser 3 · Submarine 3 · Destroyer 2. Tap a ship, tap the ocean to place it, rotate as needed. In battle, tap a square to aim, then Fire. Drag the 3D ocean to orbit, pinch to zoom — or switch to the 2D grid.</p>
+  <div class="card"><h2>How it works</h2><p class="mut">Carrier 5 · Battleship 4 · Cruiser 3 · Submarine 3 · Destroyer 2. Tap a ship, tap the ocean to place it, rotate as needed. In battle, tap a square to aim, then Fire. Drag the 3D ocean to orbit, pinch to zoom — or switch to the classic 2D boards — enemy on top, your fleet below, both at once.</p>
   <button class="btn-ghost" id="howBtn">Full how to play</button></div>
  </section>
 
@@ -91,10 +155,23 @@ label{font-weight:700;display:block;margin:10px 0 5px}
    <div class="score"><b id="myName">You</b><div class="small mut" id="myFleetInfo"></div><div class="bar"><i id="myBar"></i></div></div>
    <div class="score"><b id="foeName">Enemy</b><div class="small mut" id="foeFleetInfo"></div><div class="bar"><i id="foeBar"></i></div></div>
   </div>
-  <div id="sceneWrap"><div id="sceneHud">Ocean</div><div id="shotBanner"></div>
-   <div id="sceneBtns"><button id="resetViewBtn" title="Reset camera view">⟲ View</button><button id="viewToggle">2D grid</button><button id="boardToggle">My fleet</button></div>
+  <div id="gameBar">
+   <div id="viewSeg"><button id="view3dBtn">3D ocean</button><button id="view2dBtn">2D classic</button></div>
+   <button id="resetViewBtn" title="Reset camera view">⟲</button>
+   <button id="boardToggle">My fleet</button>
+   <span id="sceneHud">Ocean</span>
+   <div id="voiceBar"><span id="voiceWho"></span>
+    <button id="voiceBtn">🎙 Voice</button>
+    <button id="voiceMuteBtn" class="hidden">🔇 Mute</button>
+    <button id="voiceLeaveBtn" class="hidden">Leave voice</button></div>
   </div>
-  <div id="board2d" class="board hidden"></div>
+  <div id="sceneWrap"><div id="shotBanner"></div></div>
+  <div id="board2d" class="hidden">
+   <div id="classicBoards">
+    <section class="pegBoard enemy"><h3 id="foeBoardLabel">🎯 Enemy ocean</h3><div class="pegGrid" id="enemyGrid"></div></section>
+    <section class="pegBoard mine"><h3 id="myBoardLabel">⚓ Your fleet</h3><div class="pegGrid" id="myGrid"></div></section>
+   </div>
+  </div>
   <div id="msg">Place your fleet</div>
   <div id="placeUI">
    <div class="shipPick" id="shipPick"></div>
@@ -103,7 +180,7 @@ label{font-weight:700;display:block;margin:10px 0 5px}
   </div>
   <div id="battleUI" class="hidden">
    <button class="btn-red" id="fireBtn" style="width:100%;font-size:20px" disabled>🎯 Aim at a square</button>
-   <p></p><div class="row"><button id="voiceBtn">🎙 Voice</button><button id="chatBtn">💬 Chat</button><button id="nudgeBtn">👉 Nudge</button></div>
+   <p></p><div class="row"><button id="chatBtn">💬 Chat</button><button id="nudgeBtn">👉 Nudge</button></div>
   </div>
   <p></p><div class="row"><button class="btn-ghost" id="leaveBtn">Leave battle</button><button class="btn-ghost" id="rematchBtn" disabled>Rematch</button></div>
   <p class="small mut" id="roomInfo"></p>
@@ -2349,7 +2426,7 @@ var VC_BASE_ICE=[{ urls:'stun:stun.l.google.com:19302' },{ urls:'stun:stun.expre
 </script>
 <script>
 /* Battleship glue */
-var BATTLESHIP_BUILD='2026-12-18g'; var VC_BUILD='2026-12-15a';
+var BATTLESHIP_BUILD='2026-12-18h'; var VC_BUILD='2026-12-15a';
 var MP_LIVE_BASE='https://battleship-green.vercel.app';
 function $(id){return document.getElementById(id)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -2361,7 +2438,7 @@ var wakeLock=null;function keepAwake(){try{if(navigator.wakeLock)navigator.wakeL
 document.addEventListener('visibilitychange',function(){if(!document.hidden)keepAwake()});
 /* settings + profile + stats */
 var SET=JSON.parse(localStorage.getItem('battleship.settings.v1')||'{}');
-if(SET.sound===undefined)SET.sound=true; if(!SET.quality)SET.quality='auto'; if(!SET.difficulty)SET.difficulty='normal';
+if(SET.sound===undefined)SET.sound=true; if(SET.view3d===undefined)SET.view3d=true; if(!SET.quality)SET.quality='auto'; if(!SET.difficulty)SET.difficulty='normal';
 function saveSet(){localStorage.setItem('battleship.settings.v1',JSON.stringify(SET))}
 var PROFILE=JSON.parse(localStorage.getItem('battleship.profile.v1')||'null');
 function saveProfile(){localStorage.setItem('battleship.profile.v1',JSON.stringify(PROFILE))}
@@ -2422,7 +2499,7 @@ function emptyShips(){return FLEET_DEF.map(function(f){return{name:f[0],size:f[1
 function placed(ships){return ships.every(function(s){return s.x>=0})}
 function newGame(mode){
  G={mode:mode,phase:'place',myShips:emptyShips(),myShots:[],foeShots:[],turn:0,target:null,
-    view3d:true,showMine:true,selShip:0,dir:'h',difficulty:SET.difficulty,winner:null,anim:false,
+    view3d:SET.view3d!==false,showMine:true,selShip:0,dir:'h',difficulty:SET.difficulty,winner:null,anim:false,
     foeShips:null,foeName:mode==='solo'?'Smart AI':'Enemy',myName:MYNAME||'You'};
  $('homeScreen').classList.add('hidden');$('gameScreen').classList.remove('hidden');
  $('placeUI').classList.remove('hidden');$('battleUI').classList.add('hidden');
@@ -2441,11 +2518,11 @@ function holdResult(text,result,cb){
  var done=false,timer=null;
  var finish=function(){if(done)return;done=true;clearTimeout(timer);
   b.classList.remove('on');
-  $('sceneWrap').removeEventListener('pointerdown',finish);
+  $('sceneWrap').removeEventListener('pointerdown',finish);$('board2d').removeEventListener('pointerdown',finish);
   if(G)G._holding=false;
   if(cb)cb()};
  timer=setTimeout(finish,ms);
- setTimeout(function(){if(!done)$('sceneWrap').addEventListener('pointerdown',finish)},350);
+ setTimeout(function(){if(!done){$('sceneWrap').addEventListener('pointerdown',finish);$('board2d').addEventListener('pointerdown',finish)}},350);
 }
 function shipCells(s){var c=[];for(var i=0;i<s.size;i++)c.push({x:s.x+(s.dir==='h'?i:0),y:s.y+(s.dir==='v'?i:0)});return c}
 function placementOK(ships,idx,x,y,dir){var s=ships[idx],probe={name:s.name,size:s.size,x:x,y:y,dir:dir};
@@ -2465,7 +2542,7 @@ function initScene(){if(sceneOK)return;
    reducedMotion:matchMedia('(prefers-reduced-motion: reduce)').matches,
    onImpact:function(result){result==='miss'?SFX.splash():result==='sunk'?SFX.sunk():SFX.boom()},
    onCellClick:function(x,y){cellTap(x,y)}}))}catch(e){sceneOK=false}
- if(!sceneOK){G.view3d=false;$('sceneWrap').classList.add('hidden');$('board2d').classList.remove('hidden');$('viewToggle').textContent='3D ocean'}
+ if(!sceneOK){G.view3d=false;$('sceneWrap').classList.add('hidden');$('board2d').classList.remove('hidden');/* 2D fallback: seg reflects G.view3d in renderAll */}
 }
 function fleetHealth(ships){var tot=0,hit=0;ships.forEach(function(s){tot+=s.size;hit+=s.hits.filter(Boolean).length});return{tot:tot,hit:hit,left:tot-hit}}
 function renderAll(){if(!G)return;
@@ -2478,7 +2555,11 @@ function renderAll(){if(!G)return;
  $('foeBar').style.width=(100*(17-foeHit)/17)+'%';
  $('sceneHud').textContent=G.phase==='place'?'Place your fleet':(G.showMine?'Your fleet':'Enemy ocean');
  $('boardToggle').textContent=G.showMine?'Enemy ocean':'My fleet';
- $('viewToggle').textContent=G.view3d?'2D grid':'3D ocean';
+ $('view3dBtn').classList.toggle('sel',G.view3d);
+ $('view2dBtn').classList.toggle('sel',!G.view3d);
+ $('resetViewBtn').classList.toggle('hidden',!G.view3d);
+ $('boardToggle').classList.toggle('hidden',!G.view3d||G.phase==='place');
+ if(window.renderVoiceBar)renderVoiceBar();
  /* ship picker */
  var pick=$('shipPick');pick.innerHTML='';
  G.myShips.forEach(function(s,i){var b=document.createElement('button');
@@ -2490,34 +2571,58 @@ function renderAll(){if(!G)return;
  var myTurn=G.phase==='battle'&&G.turn===0&&!G.anim;
  $('fireBtn').disabled=!(myTurn&&G.target);
  $('fireBtn').textContent=G.target?('🔥 Fire at '+coord(G.target.x,G.target.y)):'🎯 Aim at a square';
+ $('sceneWrap').classList.toggle('hidden',!G.view3d);
+ $('board2d').classList.toggle('hidden',G.view3d);
+ $('gameScreen').classList.toggle('view2d',!G.view3d);
+ $('classicBoards').classList.toggle('place',G.phase==='place');
+ $('foeBoardLabel').innerHTML='🎯 '+esc(G.foeName)+' <span class="mut">— tap to aim</span>';
+ $('myBoardLabel').innerHTML='⚓ '+esc(G.myName)+' <span class="mut">— your fleet</span>';
  renderBoard();renderScene();
 }
 function engineShips(ships){return ships.map(function(s){return{name:s.name,size:s.size,x:s.x,y:s.y,orientation:s.dir==='v'?'V':'H'}})}
 function coord(x,y){return 'ABCDEFGHIJ'[x]+(y+1)}
-function cellState(x,y){
- /* returns {cls,txt} for current view */
- if(G.showMine||G.phase==='place'){
-  var ship=null,hi=-1;
-  G.myShips.forEach(function(s){if(s.x<0)return;shipCells(s).forEach(function(c,i){if(c.x===x&&c.y===y){ship=s;hi=i}})});
+function segCls(ship,i){var d=ship.dir==='v'?'v':'h';
+ return 'seg-'+d+(i===0?'-start':i===ship.size-1?'-end':'-mid')}
+function cellStateFor(board,x,y){
+ if(board==='mine'){
+  var ship=null,hi=-1,si=-1;
+  G.myShips.forEach(function(s,idx){if(s.x<0)return;shipCells(s).forEach(function(c,i){if(c.x===x&&c.y===y){ship=s;hi=i;si=idx}})});
   var shot=G.foeShots.filter(function(s){return s.x===x&&s.y===y})[0];
-  if(ship&&ship.hits[hi])return{cls:ship.hits.every(Boolean)?'sunk':'hit',txt:'💥'};
-  if(shot)return{cls:'miss',txt:'💦'};
-  if(ship)return{cls:'ship',txt:'🚢'};
-  return{cls:'',txt:''};
+  if(ship){var base='ship '+segCls(ship,hi)+(si===G.selShip&&G.phase==='place'?' selShip':'');
+   if(ship.hits[hi])return{cls:base+(ship.hits.every(Boolean)?' sunk':' hit'),peg:true,smoke:true};
+   return{cls:base}}
+  if(shot)return{cls:'miss',peg:true};
+  return{cls:''};
  }else{
   var s2=G.myShots.filter(function(s){return s.x===x&&s.y===y})[0];
-  if(s2){if(s2.result==='miss')return{cls:'miss',txt:'💦'};
-   return{cls:s2.sunkShip?'sunk':'hit',txt:'💥'}}
-  return{cls:'',txt:''};
+  var sunkShip=null,sunkIdx=-1;
+  G.myShots.forEach(function(s){if(s.sunkShip)shipCells(s.sunkShip).forEach(function(c,i){
+   if(c.x===x&&c.y===y){sunkShip=s.sunkShip;sunkIdx=i}})});
+  if(s2&&s2.result==='miss')return{cls:'miss',peg:true};
+  if(sunkShip)return{cls:'ship '+segCls(sunkShip,sunkIdx)+(s2?' sunk':' sunkShip'),
+   peg:!!s2,smoke:!!s2};
+  if(s2)return{cls:'hit',peg:true,smoke:true};
+  return{cls:''};
  }
 }
-function renderBoard(){var b=$('board2d');b.innerHTML='';
- for(var y=0;y<10;y++)for(var x=0;x<10;x++){(function(x,y){
-  var st=cellState(x,y),c=document.createElement('button');c.className='cell '+st.cls;
-  if(G.target&&G.target.x===x&&G.target.y===y&&!G.showMine)c.classList.add('target');
-  c.textContent=st.txt;c.setAttribute('aria-label',coord(x,y));
-  c.onclick=function(){cellTap(x,y)};b.appendChild(c)})(x,y)}
+function renderPegGrid(el,board){
+ el.innerHTML='';
+ var corner=document.createElement('div');corner.className='coord';el.appendChild(corner);
+ for(var cx=0;cx<10;cx++){var h=document.createElement('div');h.className='coord';
+  h.textContent='ABCDEFGHIJ'[cx];el.appendChild(h)}
+ for(var y=0;y<10;y++){
+  var r=document.createElement('div');r.className='coord';r.textContent=y+1;el.appendChild(r);
+  for(var x=0;x<10;x++){(function(x,y){
+   var st=cellStateFor(board,x,y),c=document.createElement('button');
+   c.className='cell '+st.cls;
+   if(board==='foe'&&G.target&&G.target.x===x&&G.target.y===y)c.classList.add('target');
+   if(st.peg){var peg=document.createElement('i');peg.className='peg';c.appendChild(peg)}
+   if(st.smoke){var sm=document.createElement('span');sm.className='smoke';sm.textContent='💨';c.appendChild(sm)}
+   c.setAttribute('aria-label',(board==='foe'?'Enemy ':'Your ')+coord(x,y));
+   c.onclick=function(){cellTap(x,y,board)};el.appendChild(c)})(x,y)}
+ }
 }
+function renderBoard(){renderPegGrid($('enemyGrid'),'foe');renderPegGrid($('myGrid'),'mine')}
 function renderScene(){if(!sceneOK||!G.view3d)return;
  try{
   var hide=G._hideShot;
@@ -2531,8 +2636,9 @@ function renderScene(){if(!sceneOK||!G.view3d)return;
   if(BattleScene.setTarget){if(!G.showMine&&G.target)BattleScene.setTarget(G.target.x,G.target.y);else BattleScene.setTarget(null)}
  }catch(e){}
 }
-function cellTap(x,y){if(!G||G.anim)return;ac();
+function cellTap(x,y,board){if(!G||G.anim)return;ac();
  if(G.phase==='place'){
+  if(board==='foe')return;
   if(!G.showMine){G.showMine=true}
   var s=G.myShips[G.selShip];
   if(placementOK(G.myShips,G.selShip,x,y,G.dir)){s.x=x;s.y=y;s.dir=G.dir;SFX.place();
@@ -2542,7 +2648,8 @@ function cellTap(x,y){if(!G||G.anim)return;ac();
   renderAll();return;
  }
  if(G.phase!=='battle'||G.turn!==0)return;
- if(G.showMine){G.showMine=false}
+ if(board==='mine'){msg('That’s your fleet — aim on the top board.');return}
+ if(G.showMine&&G.view3d){G.showMine=false}
  if(G.myShots.some(function(s){return s.x===x&&s.y===y})){msg('Already fired at '+coord(x,y)+'.');return}
  G.target={x:x,y:y};SFX.sonar();msg('Target locked: <b>'+coord(x,y)+'</b> — tap Fire!');
  renderAll();
@@ -2627,9 +2734,10 @@ $('readyBtn').onclick=function(){if(!placed(G.myShips))return;
  if(G.mode==='solo')startSoloBattle();else mpReady()};
 $('fireBtn').onclick=function(){if(G.mode==='solo')fireSolo();else mpFire()};
 $('resetViewBtn').onclick=function(){if(window.BattleScene&&BattleScene.resetView)BattleScene.resetView();SFX.click()};
-$('viewToggle').onclick=function(){G.view3d=!G.view3d;
- $('sceneWrap').classList.toggle('hidden',!G.view3d);$('board2d').classList.toggle('hidden',G.view3d);
- if(G.view3d&&!sceneOK)initScene();renderAll()};
+function setView3d(on){G.view3d=!!on;SET.view3d=G.view3d;saveSet();
+ if(G.view3d&&!sceneOK)initScene();SFX.click();renderAll()}
+$('view3dBtn').onclick=function(){setView3d(true)};
+$('view2dBtn').onclick=function(){setView3d(false)};
 $('boardToggle').onclick=function(){G.showMine=!G.showMine;renderAll()};
 $('leaveBtn').onclick=function(){mpLeave();G=null;
  $('gameScreen').classList.add('hidden');$('homeScreen').classList.remove('hidden');saveStats()};
@@ -3058,7 +3166,7 @@ $('friendSearchBtn').onclick=function(){var h=handleOf($('friendSearch').value);
    $('friendResults').appendChild(b)})})};
 /* chat + nudge */
 $('chatBtn').onclick=function(){overlay('chatOverlay',true)};
-$('voiceBtn').onclick=function(){overlay('chatOverlay',true)};
+/* voice buttons wired below with the mesh */
 $('chatSend').onclick=function(){var t=$('chatInput').value.trim();if(!t||!MP.code)return;
  roomRef('chat').push({uid:MP.uid,name:MYNAME||'Admiral',text:t,ts:Date.now()});$('chatInput').value=''};
 $('nudgeBtn').onclick=function(){if(!MP.code)return toast('Nudge works in friend battles');
@@ -3067,7 +3175,19 @@ $('nudgeBtn').onclick=function(){if(!MP.code)return toast('Nudge works in friend
   body:JSON.stringify({code:MP.code,game:'battleship',name:MYNAME})}).catch(function(){});
  toast('Nudge sent')};
 /* voice mesh (15a pattern: direct first, relays backup) */
-var VC={pc:null,stream:null,on:false};
+var VC={pc:null,stream:null,on:false,muted:false,connected:false};
+function renderVoiceBar(){
+ var who=$('voiceWho');if(!who)return;
+ var foe=MP.players&&MP.seat!=null?MP.players[1-MP.seat]:null;
+ who.textContent=VC.on?((VC.connected?'🎙 ':'Connecting… ')+(foe?foe.name:'friend')):
+  (G&&G.mode==='mp'?'Voice: '+(foe?foe.name:'waiting for friend'):'Voice: friend battles');
+ $('voiceBtn').classList.toggle('hidden',VC.on);
+ $('voiceMuteBtn').classList.toggle('hidden',!VC.on);
+ $('voiceLeaveBtn').classList.toggle('hidden',!VC.on);
+ $('voiceMuteBtn').textContent=VC.muted?'🎙 Unmute':'🔇 Mute';
+ var jb=$('voiceJoinBtn');if(jb)jb.textContent=VC.on?'🔇 Leave voice':'🎙 Join voice chat';
+}
+function setVoiceStatus(t){var e=$('voiceStatus');if(e)e.textContent=t;renderVoiceBar()}
 function vcIce(){var list=VC_BASE_ICE.slice();
  return fetch('/api/turn-credentials',{method:'POST',headers:{'Authorization':'Bearer '+(VC._tok||'')}})
   .then(function(r){return r.json()}).then(function(d){
@@ -3080,26 +3200,31 @@ function watchVoiceSignals(){if(!MP.code)return;
   else if(v.type==='answer'){VC.pc.setRemoteDescription(new RTCSessionDescription(v.sdp)).catch(function(){})}
   else if(v.type==='ice'&&v.cand){VC.pc.addIceCandidate(new RTCIceCandidate(v.cand)).catch(function(){})}
   s.ref.set(null)})}
-$('voiceJoinBtn').onclick=function(){if(VC.on)return stopVoice();
- if(!MP.code){$('voiceStatus').textContent='Voice works inside a friend battle.';return}
+function toggleVoice(){if(VC.on)return stopVoice();
+ if(!MP.code){setVoiceStatus('Voice works inside a friend battle.');toast('Voice works inside a friend battle');return}
  navigator.mediaDevices.getUserMedia({audio:true}).then(function(stream){
-  VC.stream=stream;VC.on=true;$('voiceJoinBtn').textContent='🔇 Leave voice';
-  $('voiceStatus').textContent='Voice on — connecting…';
+  VC.stream=stream;VC.on=true;VC.muted=false;VC.connected=false;setVoiceStatus('Voice on — connecting…');
   firebase.auth().currentUser.getIdToken().then(function(t){VC._tok=t;return vcIce()}).then(function(ice){
    VC.pc=new RTCPeerConnection({iceServers:ice});
    stream.getTracks().forEach(function(tr){VC.pc.addTrack(tr,stream)});
    VC.pc.ontrack=function(e){var a=new Audio();a.srcObject=e.streams[0];a.play().catch(function(){});
-    $('voiceStatus').textContent='🎙 Voice connected'};
+    VC.connected=true;setVoiceStatus('🎙 Voice connected')};
    var foe=MP.players&&MP.players[1-MP.seat];
    VC.pc.onicecandidate=function(e){if(e.candidate&&foe)
     roomRef('voiceSig/'+foe.uid).push({from:MP.uid,type:'ice',cand:e.candidate})};
    watchVoiceSignals();
    if(MP.isHost&&foe){VC.pc.createOffer().then(function(o){return VC.pc.setLocalDescription(o)})
     .then(function(){roomRef('voiceSig/'+foe.uid).push({from:MP.uid,type:'offer',sdp:VC.pc.localDescription})})}
-  })}).catch(function(){$('voiceStatus').textContent='Microphone permission needed for voice.'})};
+  })}).catch(function(){setVoiceStatus('Microphone permission needed for voice.');toast('Microphone permission needed for voice')})}
 function stopVoice(){if(VC.pc)VC.pc.close();VC.pc=null;
  if(VC.stream)VC.stream.getTracks().forEach(function(t){t.stop()});
- VC.stream=null;VC.on=false;$('voiceJoinBtn').textContent='🎙 Join voice chat'}
+ VC.stream=null;VC.on=false;VC.muted=false;VC.connected=false;setVoiceStatus('Voice off')}
+$('voiceBtn').onclick=toggleVoice;
+$('voiceJoinBtn').onclick=toggleVoice;
+$('voiceLeaveBtn').onclick=function(){stopVoice()};
+$('voiceMuteBtn').onclick=function(){if(!VC.stream)return;VC.muted=!VC.muted;
+ VC.stream.getAudioTracks().forEach(function(t){t.enabled=!VC.muted});
+ setVoiceStatus(VC.muted?'🔇 Muted':'🎙 Voice on')};
 /* notifications: first-open ask */
 function maybeNotifyAsk(){if(localStorage.getItem('battleship.notifyAsked'))return;
  localStorage.setItem('battleship.notifyAsked','1');overlay('notifyOverlay',true)}
