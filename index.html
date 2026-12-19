@@ -44,10 +44,16 @@ input,select{font:inherit;padding:12px;border-radius:12px;border:1px solid var(-
 #voiceWho{font-size:12px;color:var(--mut);max-width:110px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #shotBanner{position:fixed;left:50%;top:18%;transform:translateX(-50%) scale(.92);z-index:30;
  background:rgba(3,20,31,.82);border:2px solid var(--gold);border-radius:16px;padding:12px 20px;
- font-size:26px;font-weight:900;text-align:center;white-space:nowrap;opacity:0;pointer-events:none;
+ font-size:26px;font-weight:900;text-align:center;white-space:normal;width:min(88vw,360px);box-sizing:border-box;
+ opacity:0;pointer-events:none;
  transition:opacity .18s,transform .18s;box-shadow:0 10px 34px rgba(0,0,0,.5)}
 #shotBanner.on{opacity:1;transform:translateX(-50%) scale(1);pointer-events:auto}
-#shotBanner small{display:block;font-size:12px;font-weight:700;color:var(--mut);margin-top:3px}
+#shotBanner small{display:block;font-size:13px;font-weight:700;color:var(--mut);margin-top:5px;line-height:1.35}
+#shotBanner .skipBtn{display:block;margin:9px auto 2px;background:var(--gold);color:#231a00;border:0;
+ border-radius:999px;padding:9px 18px;font-size:15px;font-weight:900;cursor:pointer}
+#shotBanner .holdBar{height:5px;background:rgba(255,255,255,.18);border-radius:99px;margin-top:10px;overflow:hidden}
+#shotBanner .holdBar i{display:block;height:100%;width:100%;background:var(--gold);
+ border-radius:99px;transform-origin:left center}
 /* Classic 2D pegboard: enemy target board on top, your fleet below,
    both visible at once like the tabletop game. Side by side unfolded. */
 #board2d{background:linear-gradient(160deg,#0d4d73,#073453 55%,#052a44);border:2px solid #1d6b99;
@@ -167,7 +173,7 @@ label{font-weight:700;display:block;margin:10px 0 5px}
     <button id="voiceMuteBtn" class="hidden">🔇 Mute</button>
     <button id="voiceLeaveBtn" class="hidden">Leave voice</button></div>
   </div>
-  <div id="sceneWrap"><div id="shotBanner"></div></div>
+  <div id="sceneWrap"></div><div id="shotBanner" role="status"></div>
   <div id="board2d" class="hidden">
    <div id="classicBoards">
     <section class="pegBoard enemy"><h3 id="foeBoardLabel">🎯 Enemy ocean</h3><div class="pegGrid" id="enemyGrid"></div></section>
@@ -1425,6 +1431,7 @@ var Engine=window.Battleship;
       points: points, count: count, pos: pos, col: col, cursor: 0,
       vel: new Float32Array(count * 3), life: new Float32Array(count),
       maxLife: new Float32Array(count), grav: new Float32Array(count),
+      board: new Uint8Array(count), // 1 = enemy ocean, 0 = own fleet
       baseCol: new Float32Array(count * 3)
     };
   }
@@ -1436,6 +1443,7 @@ var Engine=window.Battleship;
     sys.baseCol.set([r, g, b], i * 3);
     sys.life[i] = sys.maxLife[i] = life;
     sys.grav[i] = grav;
+    sys.board[i] = (S && S.enemy) ? 1 : 0; // scoped to the board it was born on
   }
 
   function updateParticles(sys, dt) {
@@ -1456,6 +1464,42 @@ var Engine=window.Battleship;
     }
     sys.points.geometry.attributes.position.needsUpdate = true;
     sys.points.geometry.attributes.color.needsUpdate = true;
+  }
+
+  /* Particles are scoped per board view: smoke/fire born on the enemy
+     ocean must never drift over your fleet (and vice versa) between
+     turns. Switching boards or turns kills stale particles instantly;
+     damaged ships re-emit fresh smoke on their own board via
+     emitHitFires(). keepEnemy null/undefined clears every particle. */
+  function clearStaleParticles(keepEnemy) {
+    if (!S || !S.fire) return 0;
+    var keep = (keepEnemy === null || keepEnemy === undefined) ? -1 : (keepEnemy ? 1 : 0);
+    var cleared = 0;
+    [S.fire, S.smoke, S.drop].forEach(function (sys) {
+      for (var i = 0; i < sys.count; i++) {
+        if (sys.life[i] > 0 && sys.board[i] !== keep) {
+          sys.life[i] = 0;
+          sys.pos[i * 3 + 1] = -50;
+          sys.col.set([0, 0, 0], i * 3);
+          cleared++;
+        }
+      }
+      sys.points.geometry.attributes.position.needsUpdate = true;
+      sys.points.geometry.attributes.color.needsUpdate = true;
+    });
+    if (S.flash) S.flash.intensity = 0;
+    S.waves = []; // shockwave rocking belongs to the previous board too
+    return cleared;
+  }
+
+  function particleCounts() {
+    var out = { fire: 0, smoke: 0, drop: 0, total: 0 };
+    if (!S || !S.fire) return out;
+    [['fire', S.fire], ['smoke', S.smoke], ['drop', S.drop]].forEach(function (pair) {
+      for (var i = 0; i < pair[1].count; i++)
+        if (pair[1].life[i] > 0) { out[pair[0]]++; out.total++; }
+    });
+    return out;
   }
 
   function burst(kind, x, y, z, scale) {
@@ -2029,7 +2073,7 @@ var Engine=window.Battleship;
     });
   }
 
-  function fireAnimation(x, y, result, cb) {
+  function fireAnimation(x, y, result, cb, opts) {
     var done = false;
     function finish() { if (!done) { done = true; if (cb) cb(); } }
     result = (result === 'hit' || result === 'sunk') ? result : 'miss';
@@ -2039,7 +2083,8 @@ var Engine=window.Battleship;
     if (S.reducedMotion) { addShotMarker(x, y, result); finish(); return; }
 
     // Queue so rapid calls play one shell at a time, callbacks in order.
-    S.fireQueue.push({ x: x, y: y, result: result, finish: finish });
+    var incoming = opts && typeof opts.incoming === 'boolean' ? opts.incoming : !S.enemy;
+    S.fireQueue.push({ x: x, y: y, result: result, finish: finish, incoming: incoming });
     pumpFireQueue();
   }
 
@@ -2086,8 +2131,9 @@ var Engine=window.Battleship;
     missile.position.copy(from);
     S.scene.add(missile);
     var prev = from.clone();
+    S.lastMissileDur = job.incoming ? 1.6 : 1.15;
     S.anims.push({
-      t: 0, dur: 1.15,
+      t: 0, dur: S.lastMissileDur,
       step: function (k) {
         var e = k * k * 0.3 + k * 0.7; // slight acceleration
         // quadratic Bezier: launch -> apex -> target
@@ -2398,7 +2444,10 @@ var Engine=window.Battleship;
 
   function showEnemyBoard(enemy) {
     if (!S) return;
-    S.enemy = !!enemy;
+    var next = !!enemy;
+    var switched = S.enemy !== next;
+    S.enemy = next;
+    if (switched) clearStaleParticles(next); // no previous-board smoke
     if (S.frameMat) S.frameMat.color.set(S.enemy ? 0xff7a4d : 0x37c8ff);
     if (S.boardPlate) S.boardPlate.material.color.set(S.enemy ? 0x4d1f14 : 0x07334f);
     renderShips(); // hull visibility follows enemy/revealed
@@ -2441,6 +2490,9 @@ var Engine=window.Battleship;
     setShips: setShips,
     setShots: setShots,
     showEnemyBoard: showEnemyBoard,
+    clearParticles: function () { return clearStaleParticles(null); },
+    particleCounts: particleCounts,
+    lastMissileDur: function () { return S ? (S.lastMissileDur || null) : null; },
     fireAnimation: fireAnimation,
     setTarget: setTarget,
     setQuality: setQuality,
@@ -2466,7 +2518,7 @@ var VC_BASE_ICE=[{ urls:'stun:stun.l.google.com:19302' },{ urls:'stun:stun.expre
 </script>
 <script>
 /* Battleship glue */
-var BATTLESHIP_BUILD='2026-12-18k'; var VC_BUILD='2026-12-15a';
+var BATTLESHIP_BUILD='2026-12-18l'; var VC_BUILD='2026-12-15a';
 var MP_LIVE_BASE='https://battleship-green.vercel.app';
 function $(id){return document.getElementById(id)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -2672,16 +2724,25 @@ function resumeSolo(){var r=savedSolo();if(!r)return false;
 function holdResult(text,result,cb){
  var ms=result==='sunk'?3600:2600;
  if(matchMedia('(prefers-reduced-motion: reduce)').matches)ms=result==='sunk'?2200:1500;
- var b=$('shotBanner');b.innerHTML=esc(text)+'<small>tap to continue</small>';
+ var b=$('shotBanner');
+ b.innerHTML=esc(text)+'<button type="button" class="skipBtn" id="skipAheadBtn">⏩ Skip ahead</button>'+
+  '<small>Tap to skip ahead — or just watch, it advances on its own</small>'+
+  '<div class="holdBar" aria-hidden="true"><i id="holdBarFill"></i></div>';
  b.classList.add('on');if(G)G._holding=true;
+ var fill=$('holdBarFill'),barAnim=null;
+ if(fill&&fill.animate)barAnim=fill.animate(
+  [{transform:'scaleX(1)'},{transform:'scaleX(0)'}],{duration:ms,easing:'linear',fill:'forwards'});
  var done=false,timer=null;
  var finish=function(){if(done)return;done=true;clearTimeout(timer);
+  if(barAnim)barAnim.cancel();
   b.classList.remove('on');
+  b.removeEventListener('pointerdown',finish);
   $('sceneWrap').removeEventListener('pointerdown',finish);$('board2d').removeEventListener('pointerdown',finish);
   if(G)G._holding=false;
   if(cb)cb()};
- timer=setTimeout(finish,ms);
- setTimeout(function(){if(!done){$('sceneWrap').addEventListener('pointerdown',finish);$('board2d').addEventListener('pointerdown',finish)}},350);
+ timer=setTimeout(finish,ms); /* auto-advance: no tap needed */
+ setTimeout(function(){if(!done){b.addEventListener('pointerdown',finish);
+  $('sceneWrap').addEventListener('pointerdown',finish);$('board2d').addEventListener('pointerdown',finish)}},350);
 }
 function shipCells(s){var c=[];for(var i=0;i<s.size;i++)c.push({x:s.x+(s.dir==='h'?i:0),y:s.y+(s.dir==='v'?i:0)});return c}
 function placementOK(ships,idx,x,y,dir){var s=ships[idx],probe={name:s.name,size:s.size,x:x,y:y,dir:dir};
@@ -2782,8 +2843,12 @@ function renderPegGrid(el,board){
  }
 }
 function renderBoard(){renderPegGrid($('enemyGrid'),'foe');renderPegGrid($('myGrid'),'mine')}
+var _lastTurnKey=null;
 function renderScene(){if(!sceneOK||!G.view3d)return;
  try{
+  var turnKey=G.phase+':'+G.turn;
+  if(_lastTurnKey&&_lastTurnKey!==turnKey&&BattleScene.clearParticles)BattleScene.clearParticles();
+  _lastTurnKey=turnKey;
   var hide=G._hideShot;
   var shown=function(list,mine){return hide&&hide.mine===mine?
    list.filter(function(s){return!(s.x===hide.x&&s.y===hide.y)}):list};
@@ -2846,7 +2911,7 @@ function fireSolo(){
   holdResult(banner,res.result,function(){G.anim=false;
    if(fleetHealth(G.foeShips).left===0)return endGame(true);
    G.turn=1;renderAll();setTimeout(aiTurn,700)})};
- if(animated){try{BattleScene.fireAnimation(x,y,res.result,done);return}catch(e){animated=false}}
+ if(animated){try{BattleScene.fireAnimation(x,y,res.result,done,{incoming:false});return}catch(e){animated=false}}
  setTimeout(done,450);
 }
 function aiTurn(){if(!G||G.phase!=='battle')return;
@@ -2854,7 +2919,7 @@ function aiTurn(){if(!G||G.phase!=='battle')return;
  G.foeShots.forEach(function(sh){Engine.fire(board,sh.x,sh.y)});
  var view=Engine.publicView(board);
  var shot=Engine.createAI({difficulty:G.difficulty,profile:PROFILE}).nextShot(view);
- G.showMine=true;renderAll();SFX.launch(true,(sceneOK&&G.view3d)?1.15:.5);G.anim=true;
+ G.showMine=true;renderAll();SFX.launch(true,(sceneOK&&G.view3d)?1.6:.5);G.anim=true;
  var res=applyShotToShips(G.myShips,shot.x,shot.y);
  var rec={x:shot.x,y:shot.y,result:res.result,sunkShip:res.sunkShip||null};
  var animated=sceneOK&&G.view3d;
@@ -2868,7 +2933,7 @@ function aiTurn(){if(!G||G.phase!=='battle')return;
    res.result==='sunk'?'💥 Your '+res.ship.name+' sunk!':'💥 Enemy hit!';
   holdResult(banner,res.result,function(){G.anim=false;G.turn=0;G.showMine=false;renderAll();
    if(fleetHealth(G.myShips).left===0)endGame(false)})};
- if(animated){try{BattleScene.fireAnimation(shot.x,shot.y,res.result,done);return}catch(e){animated=false}}
+ if(animated){try{BattleScene.fireAnimation(shot.x,shot.y,res.result,done,{incoming:true});return}catch(e){animated=false}}
  setTimeout(done,450);
 }
 function endGame(won){G.phase='over';G.winner=won?0:1;$('rematchBtn').disabled=false;
@@ -2894,6 +2959,7 @@ $('readyBtn').onclick=function(){if(!placed(G.myShips))return;
 $('fireBtn').onclick=function(){if(G.mode==='solo')fireSolo();else mpFire()};
 $('resetViewBtn').onclick=function(){if(window.BattleScene&&BattleScene.resetView)BattleScene.resetView();SFX.click()};
 function setView3d(on){G.view3d=!!on;SET.view3d=G.view3d;saveSet();
+ if(sceneOK&&window.BattleScene&&BattleScene.clearParticles)BattleScene.clearParticles();
  if(G.view3d&&!sceneOK)initScene();SFX.click();renderAll();saveSolo()}
 $('view3dBtn').onclick=function(){setView3d(true)};
 $('view2dBtn').onclick=function(){setView3d(false)};
@@ -3238,7 +3304,7 @@ function applyPublic(){var p=MP.pub;if(!p||!G||G.mode!=='mp')return;
     if(G&&G._pubPending){G._pubPending=false;applyPublic()}return}
    var item=newShots.shift(),sh=item.shot;
    G.showMine=!item.mine;G._hideShot={mine:item.mine,x:sh.x,y:sh.y};
-   if(!item.mine)SFX.launch(true,1.15);
+   if(!item.mine)SFX.launch(true,1.6);
    msg(item.mine?'Shot fired at '+coord(sh.x,sh.y)+'…':'Incoming! Enemy firing…');
    renderAll();
    try{BattleScene.fireAnimation(sh.x,sh.y,sh.result,function(){
@@ -3251,7 +3317,7 @@ function applyPublic(){var p=MP.pub;if(!p||!G||G.mode!=='mp')return;
      var banner=sh.result==='miss'?(item.mine?'💦 Miss '+coord(sh.x,sh.y):'💦 Enemy missed'):
       sh.result==='sunk'?'💥 '+(sh.sunkShip?sh.sunkShip.name:'Ship')+' sunk!':
       (item.mine?'💥 Hit '+coord(sh.x,sh.y)+'!':'💥 Enemy hit!');
-     holdResult(banner,sh.result,playNext)})}
+     holdResult(banner,sh.result,playNext)},{incoming:!item.mine})}
    catch(e){G._hideShot=null;playNext()}};
   playNext();return;
  }
