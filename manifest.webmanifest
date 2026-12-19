@@ -12,6 +12,6 @@
   "orientation": "portrait",
   "scope": "./",
   "short_name": "Battleship",
-  "start_url": "__BATTLESHIP_LIVE_URL__",
+  "start_url": "https://battleship-green.vercel.app",
   "theme_color": "#06283d"
 }
