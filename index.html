@@ -1952,6 +1952,26 @@ var Engine=window.Battleship;
     var shock = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.05, 8, 44), shockMat);
     shock.rotation.x = Math.PI / 2; shock.position.set(wx, 0.14, wz);
     S.scene.add(shock);
+    /* Shockwave across the water: two foam rings expanding over the board,
+       and a wave record so nearby ships bob/rock as it reaches them. */
+    S.waves = S.waves || [];
+    S.waves.push({ x: wx, z: wz, t0: S.clock ? S.clock.elapsedTime : 0 });
+    [0, 0.35].forEach(function (delay, ri) {
+      var ringMat = new THREE.MeshBasicMaterial({ color: 0xf4fbff, transparent: true,
+        opacity: 0, depthWrite: false, side: THREE.DoubleSide });
+      var ring = new THREE.Mesh(new THREE.RingGeometry(0.74, 1, 64), ringMat);
+      ring.rotation.x = -Math.PI / 2; ring.position.set(wx, 0.07 + ri * 0.012, wz);
+      S.scene.add(ring);
+      S.anims.push({ t: -delay, dur: 2.3,
+        step: function (k) {
+          if (k <= 0) { ringMat.opacity = 0; return; }
+          var r = 0.4 + k * 8.2; // wavefront speed ~3.6 u/s across the board
+          ring.scale.set(r, r, 1);
+          ringMat.opacity = (ri ? 0.65 : 0.98) * Math.pow(1 - k, 1.15);
+        },
+        end: function () { S.scene.remove(ring); ring.geometry.dispose(); ringMat.dispose(); }
+      });
+    });
     var node = findShipAt(x, y);
     if (node) node.group.visible = true; // revealed as she goes down
     var boomed2 = false, boomed3 = false;
@@ -2164,7 +2184,7 @@ var Engine=window.Battleship;
       reducedMotion: !!opts.reducedMotion,
       enemy: !!opts.enemy, revealed: false,
       ships: [], shots: [], shipNodes: [], missRings: [], buoys: [],
-      anims: [], fireQueue: [], firing: false, target: null,
+      anims: [], fireQueue: [], firing: false, target: null, waves: [],
       onCellClick: typeof opts.onCellClick === 'function' ? opts.onCellClick : null,
       onImpact: typeof opts.onImpact === 'function' ? opts.onImpact : null,
       cam:     { azimuth: 0, polar: 0.86, radius: 15.5 },
@@ -2298,10 +2318,28 @@ var Engine=window.Battleship;
 
     // idle life
     if (!S.reducedMotion) {
+      if (S.waves && S.waves.length)
+        S.waves = S.waves.filter(function (w) { return t - w.t0 < 5; });
       S.shipNodes.forEach(function (node) {
         if (!node.sinking) {
-          node.inner.position.y = node.baseY + Math.sin(t * 0.9 + node.phase) * 0.022;
-          node.inner.rotation.x = node.roll + Math.sin(t * 0.7 + node.phase) * 0.012;
+          var bob = Math.sin(t * 0.9 + node.phase) * 0.022;
+          var rock = Math.sin(t * 0.7 + node.phase) * 0.012, pitch = 0;
+          /* Sinking shockwave reaches each ship after a distance delay,
+             then rocks her with damped oscillation. */
+          if (node.group.visible && S.waves) S.waves.forEach(function (w) {
+            var dx = node.group.position.x - w.x, dz = node.group.position.z - w.z;
+            var dist = Math.sqrt(dx * dx + dz * dz);
+            var age = t - w.t0 - dist / 3.6;
+            if (age > 0 && age < 2.8) {
+              var amp = 0.16 * Math.exp(-age * 1.35) / (1 + dist * 0.16);
+              bob += Math.sin(age * 7.2) * amp;
+              rock += Math.sin(age * 6.4 + node.phase) * amp * 0.85;
+              pitch += Math.cos(age * 5.6 + node.phase) * amp * 0.5;
+            }
+          });
+          node.inner.position.y = node.baseY + bob;
+          node.inner.rotation.x = node.roll + rock;
+          node.inner.rotation.z = pitch;
         }
         node.radars.forEach(function (r) { r.rotation.y = t * 1.4; });
       });
@@ -2428,7 +2466,7 @@ var VC_BASE_ICE=[{ urls:'stun:stun.l.google.com:19302' },{ urls:'stun:stun.expre
 </script>
 <script>
 /* Battleship glue */
-var BATTLESHIP_BUILD='2026-12-18j'; var VC_BUILD='2026-12-15a';
+var BATTLESHIP_BUILD='2026-12-18k'; var VC_BUILD='2026-12-15a';
 var MP_LIVE_BASE='https://battleship-green.vercel.app';
 function $(id){return document.getElementById(id)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -2485,7 +2523,20 @@ function noiseHit(dur,vol,type,f0,f1,when,q){if(!SET.sound)return;var c=ac();if(
  src.connect(f).connect(g).connect(masterOut(c));src.start(t);src.stop(t+dur+.02)}
 var SFX={
  click:function(){noiseHit(.05,.05,'bandpass',1800,900,0,2);tone(420,300,.05,'triangle',.025)},
- sonar:function(){tone(1180,1170,.55,'sine',.07);tone(1180,1170,.5,'sine',.035,.62);tone(590,585,.4,'sine',.02)},
+ sonar:function(soft){if(!SET.sound)return;var c=ac();if(!c)return;var t=c.currentTime;
+  /* Classic active sonar: pure ~840Hz burst, fast attack, long exponential
+     decay, faint harmonics through an underwater bandpass, echo returns. */
+  function ping(at,vol,freq,decay){var o=c.createOscillator(),o2=c.createOscillator(),o3=c.createOscillator(),
+    g=c.createGain(),g2=c.createGain(),g3=c.createGain(),f=c.createBiquadFilter();
+   o.type=o2.type=o3.type='sine';o.frequency.value=freq;o2.frequency.value=freq*2;o3.frequency.value=freq*3;
+   f.type='bandpass';f.frequency.value=freq*1.15;f.Q.value=.55;
+   g.gain.setValueAtTime(.0001,at);g.gain.exponentialRampToValueAtTime(vol,at+.008);
+   g.gain.exponentialRampToValueAtTime(.0001,at+decay);
+   g2.gain.value=.16;g3.gain.value=.05;
+   o.connect(g);o2.connect(g2).connect(g);o3.connect(g3).connect(g);g.connect(f).connect(masterOut(c));
+   o.start(at);o2.start(at);o3.start(at);o.stop(at+decay+.05);o2.stop(at+decay+.05);o3.stop(at+decay+.05)}
+  if(soft){ping(t,.035,620,.5);return}
+  ping(t,.16,840,1.5);ping(t+.58,.045,812,1.1);ping(t+1.12,.016,788,.8)},
  launch:function(incoming,dur){if(!SET.sound)return;var c=ac();if(!c)return;
   dur=dur||1.15;var t=c.currentTime,vol=incoming?.72:1;
   /* --- ignition crack + thump --- */
@@ -2756,9 +2807,9 @@ function cellTap(x,y,board){if(!G||G.anim)return;ac();
   renderAll();saveSolo();return;
  }
  if(G.phase!=='battle'||G.turn!==0)return;
- if(board==='mine'){msg('That’s your fleet — aim on the top board.');return}
+ if(board==='mine'){msg('That’s your fleet — aim on the top board.');SFX.sonar(true);return}
  if(G.showMine&&G.view3d){G.showMine=false}
- if(G.myShots.some(function(s){return s.x===x&&s.y===y})){msg('Already fired at '+coord(x,y)+'.');return}
+ if(G.myShots.some(function(s){return s.x===x&&s.y===y})){msg('Already fired at '+coord(x,y)+'.');SFX.sonar(true);return}
  G.target={x:x,y:y};SFX.sonar();msg('Target locked: <b>'+coord(x,y)+'</b> — tap Fire!');
  renderAll();saveSolo();
 }
