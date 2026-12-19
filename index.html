@@ -2119,7 +2119,7 @@ var VC_BASE_ICE=[{ urls:'stun:stun.l.google.com:19302' },{ urls:'stun:stun.expre
 </script>
 <script>
 /* Battleship glue */
-var BATTLESHIP_BUILD='2026-12-18d'; var VC_BUILD='2026-12-15a';
+var BATTLESHIP_BUILD='2026-12-18e'; var VC_BUILD='2026-12-15a';
 var MP_LIVE_BASE='https://battleship-green.vercel.app';
 function $(id){return document.getElementById(id)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -2428,7 +2428,7 @@ function createBattle(){ensureName(function(){mpConnect().then(function(){
  return attempt(0);
 }).catch(function(e){toast('Could not create battle: '+((e&&e.message)||'check internet')+' — try again')})})}
 function joinBattle(code){code=(code||'').toUpperCase().trim();if(code.length!==4)return toast('Enter the 4-letter code');
- ensureName(function(){mpConnect().then(function(){
+ ensureName(function(){mpConnect().then(function(){syncUid();
   MP.db.ref('battleshipRooms/'+code+'/meta').once('value').then(function(s){
    if(!s.exists())return toast('No battle with that code — check the letters and try again');
    var meta=s.val(),isHost=meta.hostUid===MP.uid,seat=isHost?0:1;
@@ -2528,18 +2528,48 @@ function restoreHostState(){if(!MP.isHost||!MP.code)return Promise.resolve(hostS
  return hostRestorePromise}
 function watchIntents(){roomRef('intents/1').on('value',function(s){var it=s.val();if(!it)return;
  var key=it.type+':'+(it.ts||'');
- if(processedIntents[key])return;
- var handle=function(){
+ if(processedIntents[key]){roomRef('intents/1').set(null);return}
+ var handle=function(){try{
   if(it.type==='ready'){processedIntents[key]=1;roomRef('intents/1').set(null);hostGuestReady()}
   else if(it.type==='shot'){
    if(!hostState){msg('Opponent fired — restoring battle…');return} /* keep intent; restore retries */
+   /* Resolve BEFORE clearing: clearing first silently ate the shot when a
+      guard failed. A phase-battle, non-duplicate guest shot is accepted
+      even if host turn diverged from public turn (guest UI gates firing
+      to its turn; the intent is the evidence) — reconcile and resolve. */
+   var dup=normArr(hostState.shots&&hostState.shots[1]).some(function(q){return q.x===it.x&&q.y===it.y});
+   var ok=false;
+   if(hostState.phase==='battle'&&!dup&&it.x>=0&&it.x<10&&it.y>=0&&it.y<10){
+    if(hostState.turn!==1)hostState.turn=1;
+    ok=hostResolveShot(1,it.x,it.y);
+   }
    processedIntents[key]=1;roomRef('intents/1').set(null);
-   if(!hostResolveShot(1,it.x,it.y))publishPublic(); /* resync guest if stale/illegal */
+   if(!ok){publishPublic();msg('Opponent shot at '+coord(it.x,it.y)+' was stale — battle resynced.')}
   }
   else if(it.type==='rematch'){processedIntents[key]=1;roomRef('intents/1').set(null);hostRematch()}
- };
+ }catch(e){msg('⚠️ Opponent move hit a snag ('+((e&&e.message)||e)+') — ask them to fire again.');publishPublic()}};
  if(it.type==='shot'&&!hostState)restoreHostState().then(handle);else handle();
-})}
+},function(e){toast('Opponent moves not arriving: '+((e&&e.message)||'check internet'));
+ msg('⚠️ Opponent moves not arriving — check your connection.')})}
+function sendIntent(obj,label){syncUid();
+ obj.uid=MP.uid;obj.seat=1;if(!obj.ts)obj.ts=Date.now();
+ /* Rules allow intents/1 only when players/1.uid == auth.uid. If the
+    anonymous uid drifted since join, repair players/1 first (rules allow
+    rewriting your own seat) or the intent is silently PERMISSION_DENIED. */
+ var write=function(){return roomRef('intents/1').set(obj)};
+ return roomRef('players/1').once('value').then(function(s){
+  var occ=s.val();
+  if(occ&&occ.uid!==MP.uid)
+   return roomRef('players/1').set({uid:MP.uid,name:MYNAME||occ.name||'Admiral'}).then(write);
+  return write();
+ }).catch(function(e){
+  if(e&&/permission/i.test(e.message||''))return write().catch(function(e2){throw e2});
+  throw e;
+ }).catch(function(e){
+  msg('⚠️ '+label+' not sent: '+((e&&e.message)||'check internet')+' — tap Fire again.');
+  toast(label+' not sent: '+((e&&e.message)||'check internet'));
+  throw e;
+ })}
 function mpReady(){PROFILE=Engine.updateProfile(PROFILE,engineShips(G.myShips));saveProfile();
  syncUid();
  var fleet=JSON.parse(JSON.stringify(G.myShips));
@@ -2554,7 +2584,7 @@ function mpReady(){PROFILE=Engine.updateProfile(PROFILE,engineShips(G.myShips));
    $('placeUI').classList.add('hidden');
    publishPublic();msg('Fleet sent. Waiting for opponent to place theirs…');
    checkStart();renderAll();
-  }else{roomRef('intents/1').set({type:'ready',ts:Date.now()}).then(function(){
+  }else{sendIntent({type:'ready',ts:Date.now()},'Ready').then(function(){
     $('placeUI').classList.add('hidden');
     msg('Fleet sent. Waiting for host to start…');renderAll();
    }).catch(fail)}
@@ -2605,15 +2635,17 @@ function mpFire(){if(!G.target||G.turn!==0)return;var x=G.target.x,y=G.target.y;
  var before=G.myShots.length;
  if(MP.isHost){if(!hostState)restoreHostState().then(function(){hostResolveShot(0,x,y)});
   else hostResolveShot(0,x,y)}
- else{var send=function(){roomRef('intents/1').set({type:'shot',x:x,y:y,ts:Date.now()})
-   .catch(function(e){toast('Shot not sent: '+((e&&e.message)||'check internet'))})};
+ else{var tries=0,send=function(){tries++;
+   sendIntent({type:'shot',x:x,y:y,ts:Date.now()},'Shot').catch(function(){});
+   setTimeout(function(){if(G&&G.mode==='mp'&&G.phase==='battle'&&G.turn===0&&G.myShots.length===before){
+    if(tries<6){msg('No answer from host yet — resending shot at '+coord(x,y)+'…');send()}
+    else msg('⚠️ Host is not answering — shot at '+coord(x,y)+' not confirmed. Check connection, then aim and Fire again.')}
+   },4000)};
   send();
-  setTimeout(function(){if(G&&G.mode==='mp'&&G.phase==='battle'&&G.turn===0&&G.myShots.length===before){
-   msg('No answer from host yet — resending shot at '+coord(x,y)+'…');send()}},4000);
  }
  msg('Shot fired at '+coord(x,y)+'…');renderAll()}
 function mpRematch(){if(MP.isHost)hostRematch();
- else{roomRef('intents/1').set({type:'rematch',ts:Date.now()});toast('Rematch requested')}}
+ else{sendIntent({type:'rematch',ts:Date.now()},'Rematch').then(function(){toast('Rematch requested')}).catch(function(){})}}
 function hostRematch(){hostState={fleets:[null,null],shots:[[],[]],turn:0,phase:'place',ready:[false,false]};
  publishPublic();newGame('mp');G.foeName=foePlayerName();renderAll()}
 var lastPubTs=0;
