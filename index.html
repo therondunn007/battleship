@@ -144,6 +144,8 @@ label{font-weight:700;display:block;margin:10px 0 5px}
    <p></p><div class="row"><button id="createBtn">Create friend battle</button><button id="joinBtn">Join with code</button></div>
    <p></p><div class="row"><button id="openBtn">Open battles</button><button id="friendsBtn">Friends</button></div>
    <p></p><button class="btn-gold hidden" id="resumeBtn" style="width:100%"></button>
+   <p></p><button class="btn-gold hidden" id="soloResumeBtn" style="width:100%">⚓ Resume solo battle</button>
+   <p></p><button class="btn-ghost hidden" id="soloDiscardBtn" style="width:100%">Discard saved solo battle</button>
    <p class="small mut" id="homeStats"></p>
   </div>
   <div class="card"><h2>How it works</h2><p class="mut">Carrier 5 · Battleship 4 · Cruiser 3 · Submarine 3 · Destroyer 2. Tap a ship, tap the ocean to place it, rotate as needed. In battle, tap a square to aim, then Fire. Drag the 3D ocean to orbit, pinch to zoom — or switch to the classic 2D boards — enemy on top, your fleet below, both at once.</p>
@@ -234,12 +236,12 @@ label{font-weight:700;display:block;margin:10px 0 5px}
 <div class="overlay" id="openOverlay"><div class="sheet"><h2>Open battles</h2><div id="openList"></div>
 <button class="btn-gold" data-close style="width:100%">Close</button></div></div>
 
-<div class="overlay" id="chatOverlay"><div class="sheet"><h2>Table chat</h2>
+<div class="overlay" id="chatOverlay"><div class="sheet"><h2>Table chat</h2><p class="mut" id="chatNote"></p>
 <div id="chatLog" style="max-height:40vh;overflow:auto"></div>
 <p></p><div class="row"><input id="chatInput" placeholder="Message"><button id="chatSend" style="flex:0 0 90px">Send</button></div>
 <p></p><button class="btn-gold" id="voiceJoinBtn" style="width:100%">🎙 Join voice chat</button>
 <p class="small mut" id="voiceStatus"></p>
-<button class="btn-ghost" data-close style="width:100%">Close</button></div></div>
+<button class="btn-gold" id="chatCloseBtn" data-close style="width:100%">← Back to battle</button></div></div>
 
 <div class="overlay" id="resultOverlay"><div class="sheet"><h2 id="resultTitle">Victory!</h2>
 <p id="resultText" class="mut"></p>
@@ -2426,7 +2428,7 @@ var VC_BASE_ICE=[{ urls:'stun:stun.l.google.com:19302' },{ urls:'stun:stun.expre
 </script>
 <script>
 /* Battleship glue */
-var BATTLESHIP_BUILD='2026-12-18i'; var VC_BUILD='2026-12-15a';
+var BATTLESHIP_BUILD='2026-12-18j'; var VC_BUILD='2026-12-15a';
 var MP_LIVE_BASE='https://battleship-green.vercel.app';
 function $(id){return document.getElementById(id)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -2576,8 +2578,43 @@ function newGame(mode){
  $('placeUI').classList.remove('hidden');$('battleUI').classList.add('hidden');
  $('rematchBtn').disabled=true;keepAwake();initScene();renderAll();
  msg('Place your fleet — tap a ship, then tap the ocean.');
+ if(mode==='solo')saveSolo();
 }
 function msg(t){$('msg').innerHTML=t}
+/* Solo persistence: a reload, an accidental Chat/Voice tap, or leaving
+   to the home screen must never lose the battle. Saved on every stable
+   change (placement, aim, each resolved shot with the next turn). */
+var SOLO_KEY='battleship.solo.v1';
+function saveSolo(pendingTurn){try{
+ if(!G||G.mode!=='solo')return;
+ if(G.phase==='over'){clearSolo();return}
+ localStorage.setItem(SOLO_KEY,JSON.stringify({v:1,ts:Date.now(),phase:G.phase,
+  myShips:G.myShips,foeShips:G.foeShips,myShots:G.myShots,foeShots:G.foeShots,
+  turn:(pendingTurn===0||pendingTurn===1)?pendingTurn:G.turn,target:G.target,
+  view3d:G.view3d,showMine:G.showMine,selShip:G.selShip,dir:G.dir,
+  difficulty:G.difficulty,myName:G.myName,foeName:G.foeName}));
+ refreshSoloResume()}catch(e){}}
+function savedSolo(){try{var r=JSON.parse(localStorage.getItem(SOLO_KEY)||'null');
+ if(r&&r.v===1&&(r.phase==='place'||r.phase==='battle')&&
+    Array.isArray(r.myShips)&&r.myShips.length===5&&Date.now()-(r.ts||0)<7*864e5)return r}catch(e){}return null}
+function clearSolo(){try{localStorage.removeItem(SOLO_KEY)}catch(e){}refreshSoloResume()}
+function refreshSoloResume(){var b=$('soloResumeBtn'),d=$('soloDiscardBtn');if(!b)return;
+ var has=!!savedSolo();b.classList.toggle('hidden',!has);if(d)d.classList.toggle('hidden',!has)}
+function resumeSolo(){var r=savedSolo();if(!r)return false;
+ newGame('solo');
+ G.phase=r.phase;G.myShips=r.myShips;G.foeShips=r.foeShips||null;
+ G.myShots=r.myShots||[];G.foeShots=r.foeShots||[];G.turn=r.turn===1?1:0;
+ G.target=r.target||null;G.view3d=r.view3d!==false;G.showMine=r.showMine!==false;
+ G.selShip=r.selShip||0;G.dir=r.dir||'h';G.difficulty=r.difficulty||SET.difficulty;
+ G.myName=r.myName||MYNAME||'You';G.foeName=r.foeName||'Smart AI';G.anim=false;G.winner=null;
+ $('placeUI').classList.toggle('hidden',G.phase!=='place');
+ $('battleUI').classList.toggle('hidden',G.phase!=='battle');
+ $('rematchBtn').disabled=true;initScene();renderAll();saveSolo();
+ msg(G.phase==='battle'?'⚓ Welcome back, Admiral — solo battle resumed exactly where you left it.':
+  '⚓ Welcome back — your fleet placement was saved.');
+ if(G.phase==='battle'&&G.turn===1)setTimeout(aiTurn,800);
+ return true}
+
 /* Hold the shot result on screen: banner + camera stays on the impact.
    Tap the ocean/banner to skip. Sunk holds longest (explosion+sinking
    already played ~2.9s, this adds the watch-it-settle time). */
@@ -2716,14 +2753,14 @@ function cellTap(x,y,board){if(!G||G.anim)return;ac();
    var nxt=G.myShips.findIndex(function(q){return q.x<0});if(nxt>=0)G.selShip=nxt;
    msg(placed(G.myShips)?'Fleet ready — tap Ready!':s.name+' placed. Next ship…');
   }else{msg('⚠️ '+s.name+' doesn’t fit there — try another square or rotate.');SFX.click()}
-  renderAll();return;
+  renderAll();saveSolo();return;
  }
  if(G.phase!=='battle'||G.turn!==0)return;
  if(board==='mine'){msg('That’s your fleet — aim on the top board.');return}
  if(G.showMine&&G.view3d){G.showMine=false}
  if(G.myShots.some(function(s){return s.x===x&&s.y===y})){msg('Already fired at '+coord(x,y)+'.');return}
  G.target={x:x,y:y};SFX.sonar();msg('Target locked: <b>'+coord(x,y)+'</b> — tap Fire!');
- renderAll();
+ renderAll();saveSolo();
 }
 /* ---------- Solo battle ---------- */
 function startSoloBattle(){
@@ -2731,7 +2768,7 @@ function startSoloBattle(){
  G.phase='battle';G.showMine=false;G.turn=0;
  $('placeUI').classList.add('hidden');$('battleUI').classList.remove('hidden');
  PROFILE=Engine.updateProfile(PROFILE,engineShips(G.myShips));saveProfile();
- msg('Battle stations! Tap the enemy ocean to aim.');SFX.sonar();renderAll();
+ msg('Battle stations! Tap the enemy ocean to aim.');SFX.sonar();renderAll();saveSolo();
 }
 function applyShotToShips(ships,x,y){
  for(var i=0;i<ships.length;i++){var s=ships[i],cells=shipCells(s);
@@ -2752,7 +2789,7 @@ function fireSolo(){
   if(res.result==='miss'){msg('💦 Miss at '+coord(x,y)+'. Enemy firing…')}
   else if(res.result==='sunk'){msg('💥 You sank their <b>'+res.ship.name+'</b>!')}
   else{msg('💥 Hit at '+coord(x,y)+'!')}
-  renderAll();G.anim=true;
+  renderAll();saveSolo(1);G.anim=true;
   var banner=res.result==='miss'?'💦 Miss '+coord(x,y):
    res.result==='sunk'?'💥 '+res.ship.name+' sunk!':'💥 Hit '+coord(x,y)+'!';
   holdResult(banner,res.result,function(){G.anim=false;
@@ -2775,7 +2812,7 @@ function aiTurn(){if(!G||G.phase!=='battle')return;
   if(res.result==='miss'){msg('💦 Enemy missed at '+coord(shot.x,shot.y)+'. Your turn!')}
   else if(res.result==='sunk'){msg('💥 Enemy sank your <b>'+res.ship.name+'</b>! Your turn.')}
   else{msg('💥 Enemy hit your ship at '+coord(shot.x,shot.y)+'! Your turn.')}
-  renderAll();G.anim=true;
+  renderAll();saveSolo(0);G.anim=true;
   var banner=res.result==='miss'?'💦 Enemy missed':
    res.result==='sunk'?'💥 Your '+res.ship.name+' sunk!':'💥 Enemy hit!';
   holdResult(banner,res.result,function(){G.anim=false;G.turn=0;G.showMine=false;renderAll();
@@ -2784,7 +2821,7 @@ function aiTurn(){if(!G||G.phase!=='battle')return;
  setTimeout(done,450);
 }
 function endGame(won){G.phase='over';G.winner=won?0:1;$('rematchBtn').disabled=false;
- if(G.mode==='solo'){if(won)STATS.wins++;else STATS.losses++;saveStats()}
+ if(G.mode==='solo'){if(won)STATS.wins++;else STATS.losses++;saveStats();clearSolo()}
  won?SFX.win():SFX.lose();
  $('resultTitle').textContent=won?'🏆 Victory, Admiral!':'💀 Fleet sunk';
  $('resultText').textContent=won?'Every enemy ship is on the bottom.':'Your fleet went down fighting. Rematch?';
@@ -2798,20 +2835,21 @@ $('diffSeg').querySelectorAll('button').forEach(function(b){
 $('soloBtn').onclick=function(){ac();newGame('solo')};
 $('rotateBtn').onclick=function(){G.dir=G.dir==='h'?'v':'h';
  var s=G.myShips[G.selShip];if(s.x>=0&&placementOK(G.myShips,G.selShip,s.x,s.y,G.dir))s.dir=G.dir;
- msg('Orientation: '+(G.dir==='h'?'horizontal ↔':'vertical ↕'));renderAll()};
-$('randomBtn').onclick=function(){randomizeShips(G.myShips);SFX.place();msg('Fleet randomized — tap Ready, or shuffle again.');renderAll()};
-$('clearBtn').onclick=function(){G.myShips=emptyShips();G.selShip=0;renderAll()};
+ msg('Orientation: '+(G.dir==='h'?'horizontal ↔':'vertical ↕'));renderAll();saveSolo()};
+$('randomBtn').onclick=function(){randomizeShips(G.myShips);SFX.place();msg('Fleet randomized — tap Ready, or shuffle again.');renderAll();saveSolo()};
+$('clearBtn').onclick=function(){G.myShips=emptyShips();G.selShip=0;renderAll();saveSolo()};
 $('readyBtn').onclick=function(){if(!placed(G.myShips))return;
  if(G.mode==='solo')startSoloBattle();else mpReady()};
 $('fireBtn').onclick=function(){if(G.mode==='solo')fireSolo();else mpFire()};
 $('resetViewBtn').onclick=function(){if(window.BattleScene&&BattleScene.resetView)BattleScene.resetView();SFX.click()};
 function setView3d(on){G.view3d=!!on;SET.view3d=G.view3d;saveSet();
- if(G.view3d&&!sceneOK)initScene();SFX.click();renderAll()}
+ if(G.view3d&&!sceneOK)initScene();SFX.click();renderAll();saveSolo()}
 $('view3dBtn').onclick=function(){setView3d(true)};
 $('view2dBtn').onclick=function(){setView3d(false)};
 $('boardToggle').onclick=function(){G.showMine=!G.showMine;renderAll()};
-$('leaveBtn').onclick=function(){mpLeave();G=null;
- $('gameScreen').classList.add('hidden');$('homeScreen').classList.remove('hidden');saveStats()};
+$('leaveBtn').onclick=function(){if(G&&G.mode==='solo'&&G.phase!=='over')saveSolo();
+ mpLeave();G=null;
+ $('gameScreen').classList.add('hidden');$('homeScreen').classList.remove('hidden');saveStats();refreshSoloResume()};
 $('rematchBtn').onclick=function(){overlay('resultOverlay',false);
  if(G&&G.mode==='mp')mpRematch();else newGame('solo')};
 $('resultRematch').onclick=function(){$('rematchBtn').click()};
@@ -3236,11 +3274,16 @@ $('friendSearchBtn').onclick=function(){var h=handleOf($('friendSearch').value);
      .set({name:MYNAME||'Admiral',game:'battleship',ts:Date.now()});toast('Request sent')};
    $('friendResults').appendChild(b)})})};
 /* chat + nudge */
-$('chatBtn').onclick=function(){overlay('chatOverlay',true)};
+function openChat(){var solo=!MP.code;
+ $('chatNote').textContent=solo?'💬 Chat is for friend battles. You are playing solo against the Smart AI, so there is nobody to chat with here — your battle is saved and waiting right behind this sheet. Tap “Back to battle” to keep playing.':'Chat with your opponent.';
+ $('chatInput').disabled=solo;$('chatSend').disabled=solo;$('voiceJoinBtn').disabled=solo;
+ if(solo)$('chatLog').innerHTML='';
+ overlay('chatOverlay',true)}
+$('chatBtn').onclick=openChat;
 /* voice buttons wired below with the mesh */
-$('chatSend').onclick=function(){var t=$('chatInput').value.trim();if(!t||!MP.code)return;
+$('chatSend').onclick=function(){if(!MP.code){toast('💬 Chat is for friend battles');return}var t=$('chatInput').value.trim();if(!t)return;
  roomRef('chat').push({uid:MP.uid,name:MYNAME||'Admiral',text:t,ts:Date.now()});$('chatInput').value=''};
-$('nudgeBtn').onclick=function(){if(!MP.code)return toast('Nudge works in friend battles');
+$('nudgeBtn').onclick=function(){if(!MP.code){msg('👉 Nudge is for friend battles — your solo battle is still here.');return toast('Nudge is for friend battles')}
  roomRef('nudges').push({from:MP.uid,name:MYNAME||'Admiral',ts:Date.now()});
  fetch('/api/nudge-notify',{method:'POST',headers:{'Content-Type':'application/json'},
   body:JSON.stringify({code:MP.code,game:'battleship',name:MYNAME})}).catch(function(){});
@@ -3272,7 +3315,7 @@ function watchVoiceSignals(){if(!MP.code)return;
   else if(v.type==='ice'&&v.cand){VC.pc.addIceCandidate(new RTCIceCandidate(v.cand)).catch(function(){})}
   s.ref.set(null)})}
 function toggleVoice(){if(VC.on)return stopVoice();
- if(!MP.code){setVoiceStatus('Voice works inside a friend battle.');toast('Voice works inside a friend battle');return}
+ if(!MP.code){setVoiceStatus('🎙 Voice chat is for friend battles.');msg('🎙 Voice chat is for friend battles — you are solo vs the Smart AI. Your battle is still here.');toast('🎙 Voice chat is for friend battles');return}
  navigator.mediaDevices.getUserMedia({audio:true}).then(function(stream){
   VC.stream=stream;VC.on=true;VC.muted=false;VC.connected=false;setVoiceStatus('Voice on — connecting…');
   firebase.auth().currentUser.getIdToken().then(function(t){VC._tok=t;return vcIce()}).then(function(ice){
@@ -3310,7 +3353,11 @@ $('notifyYes').onclick=function(){overlay('notifyOverlay',false);
      if(tok)MP.db.ref('pushTokens/'+MP.uid).push({token:tok,game:'battleship',ts:Date.now()})})});
   }catch(e){}})})};
 /* init */
-saveStats();
+saveStats();refreshSoloResume();
+$('soloResumeBtn').onclick=function(){resumeSolo()};
+$('soloDiscardBtn').onclick=function(){clearSolo();toast('Saved solo battle discarded')};
+var _qs0=new URLSearchParams(location.search);
+if(!_qs0.get('room')&&savedSolo())resumeSolo();
 if('serviceWorker' in navigator&&location.protocol==='https:')
  navigator.serviceWorker.register('sw.js').catch(function(){});
 var qs=new URLSearchParams(location.search);
