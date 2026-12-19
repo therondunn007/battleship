@@ -2131,7 +2131,7 @@ var Engine=window.Battleship;
     missile.position.copy(from);
     S.scene.add(missile);
     var prev = from.clone();
-    S.lastMissileDur = job.incoming ? 1.6 : 1.15;
+    S.lastMissileDur = 1.6; // own and incoming missiles fly at the same slower speed
     S.anims.push({
       t: 0, dur: S.lastMissileDur,
       step: function (k) {
@@ -2518,7 +2518,7 @@ var VC_BASE_ICE=[{ urls:'stun:stun.l.google.com:19302' },{ urls:'stun:stun.expre
 </script>
 <script>
 /* Battleship glue */
-var BATTLESHIP_BUILD='2026-12-18l'; var VC_BUILD='2026-12-15a';
+var BATTLESHIP_BUILD='2026-12-18m'; var VC_BUILD='2026-12-15a';
 var MP_LIVE_BASE='https://battleship-green.vercel.app';
 function $(id){return document.getElementById(id)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -2590,7 +2590,7 @@ var SFX={
   if(soft){ping(t,.035,620,.5);return}
   ping(t,.16,840,1.5);ping(t+.58,.045,812,1.1);ping(t+1.12,.016,788,.8)},
  launch:function(incoming,dur){if(!SET.sound)return;var c=ac();if(!c)return;
-  dur=dur||1.15;var t=c.currentTime,vol=incoming?.72:1;
+  dur=dur||1.6;var t=c.currentTime,vol=incoming?.72:1;
   /* --- ignition crack + thump --- */
   noiseHit(.09,.55*vol,'highpass',1400,4200,0,.7);
   noiseHit(.22,.5*vol,'lowpass',900,180,0,.8);
@@ -2896,7 +2896,7 @@ function applyShotToShips(ships,x,y){
 function fireSolo(){
  if(!G.target||G.turn!==0||G.anim)return;
  var x=G.target.x,y=G.target.y;G.target=null;G.anim=true;renderAll();
- SFX.launch(false,(sceneOK&&G.view3d&&!G.showMine)?1.15:.5);
+ SFX.launch(false,(sceneOK&&G.view3d&&!G.showMine)?1.6:.5);
  var res=applyShotToShips(G.foeShips,x,y);
  var shot={x:x,y:y,result:res.result,sunkShip:res.sunkShip||null};
  var animated=sceneOK&&G.view3d&&!G.showMine;
@@ -3260,7 +3260,7 @@ function hostResolveShot(seat,x,y){if(!hostState||hostState.phase!=='battle'||ho
  else hostState.turn=1-seat;
  publishPublic();return true;
 }
-function mpFire(){if(!G.target||G.turn!==0)return;var x=G.target.x,y=G.target.y;G.target=null;ac();SFX.launch(false,1.15);
+function mpFire(){if(!G.target||G.turn!==0)return;var x=G.target.x,y=G.target.y;G.target=null;ac();SFX.launch(false,(sceneOK&&G.view3d)?1.6:.5);
  var before=G.myShots.length;
  if(MP.isHost){if(!hostState)restoreHostState().then(function(){hostResolveShot(0,x,y)});
   else hostResolveShot(0,x,y)}
