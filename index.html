@@ -106,6 +106,15 @@ input,select{font:inherit;padding:12px;border-radius:12px;border:1px solid var(-
 @media(prefers-reduced-motion:reduce){.cell .smoke{animation:none}}
 .cell.target{outline:3px solid var(--gold);outline-offset:-3px;z-index:2}
 .cell.legal{background:#146c43}.cell.illegal{background:#7a2a24}
+/* Placement ghost: snapped preview, green fits / red does not */
+#classicBoards.place #myGrid{touch-action:none;cursor:grab}
+#classicBoards.place #myGrid:active{cursor:grabbing}
+.cell.ghost-ok{box-shadow:inset 0 0 0 3px var(--grn),inset 0 0 16px rgba(57,217,138,.8)}
+.cell.ghost-bad{box-shadow:inset 0 0 0 3px var(--red),inset 0 0 16px rgba(255,90,78,.85)}
+.cell.ship.ghost-ok::before{background:linear-gradient(180deg,rgba(140,255,190,.92),rgba(24,170,96,.82));outline:2px solid var(--grn);outline-offset:-2px}
+.cell.ship.ghost-bad::before{background:linear-gradient(180deg,rgba(255,150,140,.92),rgba(190,45,35,.85));outline:2px solid var(--red);outline-offset:-2px}
+.placeHint{font-size:13px;color:var(--mut);text-align:center;margin:6px 2px 0;line-height:1.4}
+.placeHint b{color:var(--ink)}
 @media(min-width:700px){#classicBoards{flex-direction:row;align-items:flex-start;justify-content:center}
  .pegBoard,.pegBoard.mine{max-width:400px;flex:1}
  #classicBoards.place .pegBoard.mine{max-width:460px}}
@@ -154,7 +163,7 @@ label{font-weight:700;display:block;margin:10px 0 5px}
    <p></p><button class="btn-ghost hidden" id="soloDiscardBtn" style="width:100%">Discard saved solo battle</button>
    <p class="small mut" id="homeStats"></p>
   </div>
-  <div class="card"><h2>How it works</h2><p class="mut">Carrier 5 · Battleship 4 · Cruiser 3 · Submarine 3 · Destroyer 2. Tap a ship, tap the ocean to place it, rotate as needed. In battle, tap a square to aim, then Fire. Drag the 3D ocean to orbit, pinch to zoom — or switch to the classic 2D boards — enemy on top, your fleet below, both at once.</p>
+  <div class="card"><h2>How it works</h2><p class="mut">Carrier 5 · Battleship 4 · Cruiser 3 · Submarine 3 · Destroyer 2. Tap a ship, then <b>drag it on the ocean</b> — the ghost snaps to the grid, <b>green fits, red doesn't</b>. <b>Double-tap</b> a ship (or Rotate) to turn it. Tap-to-place still works, and you can grab any placed ship to move it. In battle, tap a square to aim, then Fire. Drag the 3D ocean to orbit, pinch to zoom — or switch to the classic 2D boards — enemy on top, your fleet below, both at once.</p>
   <button class="btn-ghost" id="howBtn">Full how to play</button></div>
  </section>
 
@@ -183,6 +192,7 @@ label{font-weight:700;display:block;margin:10px 0 5px}
   <div id="msg">Place your fleet</div>
   <div id="placeUI">
    <div class="shipPick" id="shipPick"></div>
+   <div class="placeHint">👆 <b>Drag</b> a ship on the board · <b>double-tap</b> to rotate · <span style="color:var(--grn);font-weight:800">green fits</span> / <span style="color:var(--red);font-weight:800">red doesn't</span></div>
    <div class="row"><button id="rotateBtn">⟳ Rotate</button><button id="randomBtn">🎲 Randomize</button><button id="clearBtn">Clear</button></div>
    <p></p><button class="btn-gold" id="readyBtn" style="width:100%;font-size:18px" disabled>Ready — start battle</button>
   </div>
@@ -206,7 +216,7 @@ label{font-weight:700;display:block;margin:10px 0 5px}
 </div></div>
 
 <div class="overlay" id="howOverlay"><div class="sheet"><h2>How to play</h2>
-<p>Place all five ships on your 10×10 ocean. Ships may touch but not overlap. Take turns firing at one square: 💦 miss, 💥 hit. Sink all five enemy ships to win.</p>
+<p>Place all five ships on your 10×10 ocean: drag each ship and release when the ghost is green (red means it overlaps), double-tap a ship or tap Rotate to turn it, or tap a square to place the selected ship there. Grab any placed ship to move it. In 3D, a drag starting off the board still orbits the camera. Ships may touch but not overlap. Take turns firing at one square: 💦 miss, 💥 hit. Sink all five enemy ships to win.</p>
 <p><b>Smart AI:</b> it hunts with probability density — every legal placement of your remaining ships is scored — and on Hard it learns your placement habits on this device only (edges, spacing, orientation). Nothing is shared. Menu shows what it has learned; “Forget my style” erases it.</p>
 <p><b>Friends:</b> create a battle and share the code, or add friends by game name. Your ship positions are never sent to the other phone — only shots and results.</p>
 <button class="btn-gold" data-close style="width:100%">Got it</button></div></div>
@@ -1103,7 +1113,12 @@ var Engine=window.Battleship;
  *
  *   BattleScene.init(container, opts) -> true, or false if WebGL/THREE unavailable
  *     opts: { quality:'auto'|'high'|'low', reducedMotion:bool, enemy:bool,
- *             onCellClick:function(x,y) }   // tap (not drag) on a cell
+ *             onCellClick:function(x,y),        // tap (not drag) on a cell
+ *             onCellHover:function(x,y),        // mouse hover cell (placement)
+ *             onCellDrag:function(act,x,y) }    // placement drag start/move/end/cancel
+ *   BattleScene.setPlacementMode(bool)  one-finger board drag moves the ship
+ *                                       ghost instead of orbiting the camera
+ *   BattleScene.setGhost(ship, valid)   translucent green/red placement ghost
  *   BattleScene.setShips(ships, revealed)
  *     ships: [{name,size,x,y,dir:'h'|'v',hits:[bool,...]}]  x,y = bow cell, 0-9
  *     revealed=false hides the hulls (unseen enemy fleet); hit markers still show.
@@ -1863,27 +1878,46 @@ var Engine=window.Battleship;
   function bindInput(el) {
     var pointers = new Map();
     var downAt = 0, downXY = null, moved = 0, pinchDist = 0;
+    var draggingShip = false, lastDragCell = null;
 
     function onDown(e) {
       el.setPointerCapture && e.pointerId != null &&
         el.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (pointers.size === 1) { downAt = performance.now(); downXY = [e.clientX, e.clientY]; moved = 0; }
+      if (pointers.size === 1) { downAt = performance.now(); downXY = [e.clientX, e.clientY]; moved = 0;
+        if (S.placementMode && S.onCellDrag) {
+          var cell0 = pickCell(e.clientX, e.clientY);
+          if (cell0) { draggingShip = true; lastDragCell = cell0;
+            S.onCellDrag('start', cell0.x, cell0.y); }
+        } }
       if (pointers.size === 2) {
+        if (draggingShip && S.onCellDrag && lastDragCell)
+          S.onCellDrag('cancel', lastDragCell.x, lastDragCell.y);
+        draggingShip = false;
         var p = Array.from(pointers.values());
         pinchDist = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
       }
     }
     function onMove(e) {
       if (!pointers.has(e.pointerId)) {
-        if (e.pointerType === 'mouse' && S.enemy) { // hover reticle
+        if (e.pointerType === 'mouse') {
           var cell = pickCell(e.clientX, e.clientY);
-          if (cell) setTarget(cell.x, cell.y);
+          if (cell && S.placementMode && S.onCellHover) S.onCellHover(cell.x, cell.y);
+          else if (cell && S.enemy) setTarget(cell.x, cell.y); // hover reticle
         }
         return;
       }
       var prev = pointers.get(e.pointerId);
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (draggingShip && pointers.size === 1) {
+        moved += Math.abs(e.clientX - prev.x) + Math.abs(e.clientY - prev.y);
+        var dcell = pickCell(e.clientX, e.clientY);
+        if (dcell && (!lastDragCell || dcell.x !== lastDragCell.x || dcell.y !== lastDragCell.y)) {
+          lastDragCell = dcell;
+          if (S.onCellDrag) S.onCellDrag('move', dcell.x, dcell.y);
+        }
+        return; // ship drag owns the gesture; no camera orbit
+      }
       if (pointers.size === 2) {
         var p = Array.from(pointers.values());
         var d = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
@@ -1900,12 +1934,21 @@ var Engine=window.Battleship;
       S.cam.azimuth = clamp(S.cam.azimuth - dx * 0.005, -1.35, 1.35);
       S.cam.polar = clamp(S.cam.polar - dy * 0.004, 0.32, 1.22);
     }
-    function onUp(e) {
+    function onUp(e, cancelled) {
       var wasTap = pointers.size === 1 && moved < 7 &&
         performance.now() - downAt < 450 && downXY;
+      var wasDraggingShip = draggingShip;
       pointers.delete(e.pointerId);
       if (pointers.size < 2) pinchDist = 0;
-      if (wasTap) {
+      if (wasDraggingShip) {
+        draggingShip = false;
+        var endCell = pickCell(e.clientX, e.clientY) || lastDragCell;
+        if (S.onCellDrag && endCell)
+          S.onCellDrag(cancelled ? 'cancel' : 'end', endCell.x, endCell.y);
+        lastDragCell = null;
+        return; // placement tap/drag fully handled by onCellDrag
+      }
+      if (wasTap && !cancelled) {
         var cell = pickCell(e.clientX, e.clientY);
         if (cell) {
           setTarget(cell.x, cell.y);
@@ -1919,15 +1962,14 @@ var Engine=window.Battleship;
     }
     el.addEventListener('pointerdown', onDown);
     el.addEventListener('pointermove', onMove);
-    el.addEventListener('pointerup', onUp);
-    el.addEventListener('pointercancel', onUp);
+    el.addEventListener('pointerup', function (e) { onUp(e, false); });
+    el.addEventListener('pointercancel', function (e) { onUp(e, true); });
     el.addEventListener('wheel', onWheel, { passive: false });
     el.style.touchAction = 'none';
     S._unbind = function () {
       el.removeEventListener('pointerdown', onDown);
       el.removeEventListener('pointermove', onMove);
-      el.removeEventListener('pointerup', onUp);
-      el.removeEventListener('pointercancel', onUp);
+      /* pointerup/cancel wrappers die with the canvas on dispose */
       el.removeEventListener('wheel', onWheel);
     };
   }
@@ -2232,6 +2274,9 @@ var Engine=window.Battleship;
       ships: [], shots: [], shipNodes: [], missRings: [], buoys: [],
       anims: [], fireQueue: [], firing: false, target: null, waves: [],
       onCellClick: typeof opts.onCellClick === 'function' ? opts.onCellClick : null,
+      onCellHover: typeof opts.onCellHover === 'function' ? opts.onCellHover : null,
+      onCellDrag: typeof opts.onCellDrag === 'function' ? opts.onCellDrag : null,
+      placementMode: false, ghostGroup: null,
       onImpact: typeof opts.onImpact === 'function' ? opts.onImpact : null,
       cam:     { azimuth: 0, polar: 0.86, radius: 15.5 },
       camCur:  { azimuth: 0, polar: 0.86, radius: 15.5 },
@@ -2311,6 +2356,7 @@ var Engine=window.Battleship;
     buildReticle();
 
     S.shipGroup = new THREE.Group(); scene.add(S.shipGroup);
+    S.ghostGroup = new THREE.Group(); scene.add(S.ghostGroup);
     S.shotGroup = new THREE.Group(); scene.add(S.shotGroup);
 
     // particle pools (sized for high; spawn counts scale with quality)
@@ -2436,6 +2482,31 @@ var Engine=window.Battleship;
     renderShips();
   }
 
+  function setGhost(ship, valid) {
+    if (!S || !S.ghostGroup) return;
+    clearGroup(S.ghostGroup);
+    if (!ship || !isCell(ship.x, ship.y)) return;
+    var mat = new THREE.MeshBasicMaterial({
+      color: valid ? 0x39d98a : 0xff5a4e, transparent: true,
+      opacity: 0.55, depthWrite: false });
+    mat._own = true;
+    var edge = new THREE.MeshBasicMaterial({
+      color: valid ? 0xb8ffd9 : 0xffc4bd, transparent: true,
+      opacity: 0.95, depthWrite: false });
+    edge._own = true;
+    shipCells(ship).forEach(function (c) {
+      if (!isCell(c.x, c.y)) return;
+      var box = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.24, 0.94), mat);
+      box.position.set(cellX(c.x), 0.17, cellZ(c.y));
+      S.ghostGroup.add(box);
+      var cap = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.06, 0.7), edge);
+      cap.position.set(cellX(c.x), 0.32, cellZ(c.y));
+      S.ghostGroup.add(cap);
+    });
+  }
+
+  function setPlacementMode(on) { if (S) S.placementMode = !!on; }
+
   function setShots(shots) {
     if (!S) return;
     S.shots = Array.isArray(shots) ? shots.slice() : [];
@@ -2488,6 +2559,8 @@ var Engine=window.Battleship;
   window.BattleScene = {
     init: init,
     setShips: setShips,
+    setGhost: setGhost,
+    setPlacementMode: setPlacementMode,
     setShots: setShots,
     showEnemyBoard: showEnemyBoard,
     clearParticles: function () { return clearStaleParticles(null); },
@@ -2514,11 +2587,11 @@ var FIREBASE_CONFIG={
   messagingSenderId:'402065821930',
   appId:'1:402065821930:web:0f5e76ba3c3ee9bc824793'
 };
-var VC_BASE_ICE=[{ urls:'stun:stun.l.google.com:19302' },{ urls:'stun:stun.expressturn.com:3478' },{ urls:'turn:free.expressturn.com:3478?transport=udp', username:'000000002112086430', credential:'ezQyenQh5LRfM9I3iQOLfhO4xRE=' },{ urls:'turn:free.expressturn.com:3478?transport=tcp', username:'000000002112086430', credential:'ezQyenQh5LRfM9I3iQOLfhO4xRE=' }];
+var VC_BASE_ICE=[{ urls:'stun:stun.l.google.com:19302' },{ urls:'stun:stun.cloudflare.com:3478' }]; /* STUN only: no static TURN credential ships in the client. Short-lived Cloudflare TURN credentials are fetched from /api/turn-credentials (see vcFetchIce); if that fails, voice falls back to these STUN servers (direct connections only). */
 </script>
 <script>
 /* Battleship glue */
-var BATTLESHIP_BUILD='2026-12-18m'; var VC_BUILD='2026-12-15a';
+var BATTLESHIP_BUILD='2026-12-21a'; var VC_BUILD='2026-12-20a';
 var MP_LIVE_BASE='https://battleship-green.vercel.app';
 function $(id){return document.getElementById(id)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -2680,7 +2753,8 @@ function newGame(mode){
  $('homeScreen').classList.add('hidden');$('gameScreen').classList.remove('hidden');
  $('placeUI').classList.remove('hidden');$('battleUI').classList.add('hidden');
  $('rematchBtn').disabled=true;keepAwake();initScene();renderAll();
- msg('Place your fleet — tap a ship, then tap the ocean.');
+ clearGhost();PLACE.lastTap=null;
+ msg('Place your fleet — drag each ship on the board, double-tap to rotate.');
  if(mode==='solo')saveSolo();
 }
 function msg(t){$('msg').innerHTML=t}
@@ -2755,13 +2829,108 @@ function randomizeShips(ships){ships.forEach(function(s){s.x=-1});
  ships.forEach(function(s,i){for(var t=0;t<500;t++){var d=Math.random()<.5?'h':'v';
   var x=Math.floor(Math.random()*10),y=Math.floor(Math.random()*10);
   if(placementOK(ships,i,x,y,d)){s.x=x;s.y=y;s.dir=d;break}}});return ships}
+/* ---------- Intuitive placement: drag ghost, snap, double-tap rotate ----------
+   Tap a ship, drag it on the board (2D or 3D): the ghost snaps cell to
+   cell, green = fits, red = overlaps. Release to drop it. Double-tap a
+   ship (board or picker) or tap Rotate to turn it around its centre.
+   Old way kept: tap a square and the selected ship places there; grab
+   any placed ship to move it. */
+var PLACE={ghost:null,drag:null,lastTap:null,suppressClick:0,lastPick:null};
+function clampAnchor(size,x,y,dir){
+ return{x:Math.max(0,Math.min(dir==='h'?10-size:9,x)),
+        y:Math.max(0,Math.min(dir==='v'?10-size:9,y))}}
+function shipAt(x,y){if(!G)return null;var found=null;
+ G.myShips.forEach(function(s,idx){if(s.x<0)return;
+  shipCells(s).forEach(function(c,i){if(c.x===x&&c.y===y)found={idx:idx,seg:i}})});
+ return found}
+function setGhost(idx,x,y,dir,wasPlaced){var s=G.myShips[idx];
+ var a=clampAnchor(s.size,x,y,dir);
+ PLACE.ghost={idx:idx,x:a.x,y:a.y,dir:dir,wasPlaced:!!wasPlaced,
+  valid:placementOK(G.myShips,idx,a.x,a.y,dir)};
+ G.selShip=idx;G.dir=dir;return PLACE.ghost}
+function ghostFromCell(idx,cx,cy,grab,dir,wasPlaced){
+ return setGhost(idx,dir==='h'?cx-grab:cx,dir==='v'?cy-grab:cy,dir,wasPlaced)}
+function clearGhost(){PLACE.ghost=null;PLACE.drag=null}
+function ghostMsg(){var gh=PLACE.ghost;if(!gh)return;var s=G.myShips[gh.idx];
+ msg(gh.valid?'🟢 '+s.name+' fits — release / tap to place.':
+  '🔴 '+s.name+' overlaps there — keep dragging, or double-tap to rotate.')}
+function commitGhost(){var gh=PLACE.ghost;if(!gh)return false;
+ var s=G.myShips[gh.idx];
+ if(!gh.valid){ghostMsg();SFX.click();renderBoard();renderScene();return false}
+ var wasPlaced=s.x>=0;
+ s.x=gh.x;s.y=gh.y;s.dir=gh.dir;clearGhost();SFX.place();
+ var nxt=G.myShips.findIndex(function(q){return q.x<0});
+ if(nxt>=0)G.selShip=nxt;
+ msg(placed(G.myShips)?'Fleet ready — tap Ready!':
+  s.name+(wasPlaced?' moved.':' placed.')+' Next: '+G.myShips[G.selShip].name+' — drag it into place.');
+ renderAll();saveSolo();return true}
+function selectShip(idx){G.selShip=idx;var s=G.myShips[idx];
+ if(s.x>=0)G.dir=s.dir;clearGhost();SFX.click();
+ msg(s.x>=0?s.name+' selected — drag to move, double-tap to rotate.':
+  s.name+' selected — drag on the board, or tap a square.');
+ renderAll()}
+function rotateSelected(){if(!G||G.phase!=='place')return;ac();
+ var idx=PLACE.ghost?PLACE.ghost.idx:G.selShip,s=G.myShips[idx];
+ var base=PLACE.ghost||(s.x>=0?{x:s.x,y:s.y,dir:s.dir,wasPlaced:true}:null);
+ var nd=(base?base.dir:G.dir)==='h'?'v':'h';
+ if(!base){G.dir=nd;msg(s.name+' orientation: '+(nd==='h'?'horizontal ↔':'vertical ↕')+' — drag it into place.');
+  renderAll();saveSolo();return}
+ var off=Math.floor((s.size-1)/2);
+ var cx=base.x+(base.dir==='h'?off:0),cy=base.y+(base.dir==='v'?off:0);
+ setGhost(idx,nd==='h'?cx-off:cx,nd==='v'?cy-off:cy,nd,base.wasPlaced);
+ SFX.click();
+ if(PLACE.ghost.valid&&base.wasPlaced){commitGhost();return}
+ ghostMsg();renderAll();saveSolo()}
+function isDoubleTap(x,y){var now=Date.now(),lt=PLACE.lastTap;
+ var dbl=!!(lt&&now-lt.t<380&&Math.abs(x-lt.x)<=1&&Math.abs(y-lt.y)<=1);
+ PLACE.lastTap=dbl?null:{t:now,x:x,y:y};return dbl}
+function placeTap(x,y){if(!G||G.phase!=='place')return;ac();
+ if(isDoubleTap(x,y)){rotateSelected();return}
+ var hit=shipAt(x,y);
+ if(hit&&hit.idx!==G.selShip){selectShip(hit.idx);return}
+ if(hit){var s=G.myShips[hit.idx];
+  setGhost(hit.idx,s.x,s.y,s.dir,true);ghostMsg();renderAll();return}
+ var sel=G.myShips[G.selShip],off=Math.floor((sel.size-1)/2);
+ ghostFromCell(G.selShip,x,y,off,PLACE.ghost?PLACE.ghost.dir:G.dir,sel.x>=0);
+ commitGhost()}
+function placeDrag(act,x,y){if(!G||G.phase!=='place')return;ac();
+ if(act==='start'){var hit=shipAt(x,y),idx,grab,dir,wasPlaced;
+  if(hit){idx=hit.idx;grab=hit.seg;dir=G.myShips[idx].dir;wasPlaced=true}
+  else{idx=G.selShip;grab=Math.floor((G.myShips[idx].size-1)/2);
+   dir=PLACE.ghost&&PLACE.ghost.idx===idx?PLACE.ghost.dir:G.dir;
+   wasPlaced=G.myShips[idx].x>=0}
+  PLACE.drag={idx:idx,grab:grab,dir:dir,wasPlaced:wasPlaced,sx:x,sy:y,moved:false,hit:!!hit};
+  ghostFromCell(idx,x,y,grab,dir,wasPlaced);ghostMsg();renderAll();return}
+ var d=PLACE.drag;if(!d)return;
+ if(act==='move'){if(x!==d.sx||y!==d.sy)d.moved=true;
+  ghostFromCell(d.idx,x,y,d.grab,d.dir,d.wasPlaced);ghostMsg();
+  renderBoard();renderScene();return}
+ if(act==='cancel'){clearGhost();renderAll();return}
+ if(act==='end'){PLACE.suppressClick=Date.now()+400;
+  var moved=d.moved,hit=d.hit,idx=d.idx;
+  ghostFromCell(idx,x,y,d.grab,d.dir,d.wasPlaced);
+  PLACE.drag=null;
+  if(isDoubleTap(x,y)){rotateSelected();return}
+  if(!moved&&hit){var s=G.myShips[idx];
+   setGhost(idx,s.x,s.y,s.dir,true);
+   msg(s.name+' selected — drag to move, double-tap to rotate.');
+   renderAll();return}
+  commitGhost()}}
+function placeHover(x,y){if(!G||G.phase!=='place'||PLACE.drag)return;
+ var hit=shipAt(x,y);
+ if(hit&&hit.idx!==G.selShip){if(PLACE.ghost){clearGhost();renderBoard();renderScene()}return}
+ var sel=G.myShips[G.selShip],off=Math.floor((sel.size-1)/2);
+ ghostFromCell(G.selShip,x,y,off,PLACE.ghost?PLACE.ghost.dir:G.dir,sel.x>=0);
+ renderBoard();renderScene()}
 /* ---------- Rendering ---------- */
 var sceneOK=false;
 function initScene(){if(sceneOK)return;
  try{sceneOK=!!(window.BattleScene&&BattleScene.init($('sceneWrap'),{quality:SET.quality,
    reducedMotion:matchMedia('(prefers-reduced-motion: reduce)').matches,
    onImpact:function(result){result==='miss'?SFX.splash():result==='sunk'?SFX.sunk():SFX.boom()},
-   onCellClick:function(x,y){cellTap(x,y)}}))}catch(e){sceneOK=false}
+   onCellClick:function(x,y){cellTap(x,y)},
+   onCellHover:function(x,y){placeHover(x,y)},
+   onCellDrag:function(act,x,y){placeDrag(act,x,y)}}))}catch(e){sceneOK=false}
  if(!sceneOK){G.view3d=false;$('sceneWrap').classList.add('hidden');$('board2d').classList.remove('hidden');/* 2D fallback: seg reflects G.view3d in renderAll */}
 }
 function fleetHealth(ships){var tot=0,hit=0;ships.forEach(function(s){tot+=s.size;hit+=s.hits.filter(Boolean).length});return{tot:tot,hit:hit,left:tot-hit}}
@@ -2784,7 +2953,9 @@ function renderAll(){if(!G)return;
  var pick=$('shipPick');pick.innerHTML='';
  G.myShips.forEach(function(s,i){var b=document.createElement('button');
   b.textContent=s.name+' '+s.size+(s.x>=0?' ✓':'');b.className=(i===G.selShip?'sel ':'')+(s.x>=0?'done':'');
-  b.onclick=function(){G.selShip=i;SFX.click();renderAll()};pick.appendChild(b)});
+  b.onclick=function(){var now=Date.now();
+   if(G.selShip===i&&PLACE.lastPick&&now-PLACE.lastPick<380){PLACE.lastPick=0;rotateSelected();return}
+   PLACE.lastPick=now;selectShip(i)};pick.appendChild(b)});
  $('readyBtn').disabled=!placed(G.myShips);
  $('readyBtn').textContent=G.mode==='mp'?'Ready — send fleet':'Ready — start battle';
  /* fire button */
@@ -2807,6 +2978,14 @@ function cellStateFor(board,x,y){
  if(board==='mine'){
   var ship=null,hi=-1,si=-1;
   G.myShips.forEach(function(s,idx){if(s.x<0)return;shipCells(s).forEach(function(c,i){if(c.x===x&&c.y===y){ship=s;hi=i;si=idx}})});
+  if(G.phase==='place'&&PLACE.ghost){
+   var gh=PLACE.ghost,gs=G.myShips[gh.idx],gi=-1;
+   shipCells({name:gs.name,size:gs.size,x:gh.x,y:gh.y,dir:gh.dir})
+    .forEach(function(c,i){if(c.x===x&&c.y===y)gi=i});
+   if(gi>=0)return{cls:'ship '+segCls({dir:gh.dir,size:gs.size},gi)+
+    ' ghost '+(gh.valid?'ghost-ok':'ghost-bad')};
+   if(si===gh.idx){ship=null;si=-1} /* ghost stands in for the original */
+  }
   var shot=G.foeShots.filter(function(s){return s.x===x&&s.y===y})[0];
   if(ship){var base='ship '+segCls(ship,hi)+(si===G.selShip&&G.phase==='place'?' selShip':'');
    if(ship.hits[hi])return{cls:base+(ship.hits.every(Boolean)?' sunk':' hit'),peg:true,smoke:true};
@@ -2839,7 +3018,9 @@ function renderPegGrid(el,board){
    if(st.peg){var peg=document.createElement('i');peg.className='peg';c.appendChild(peg)}
    if(st.smoke){var sm=document.createElement('span');sm.className='smoke';sm.textContent='💨';c.appendChild(sm)}
    c.setAttribute('aria-label',(board==='foe'?'Enemy ':'Your ')+coord(x,y));
-   c.onclick=function(){cellTap(x,y,board)};el.appendChild(c)})(x,y)}
+   c.dataset.x=x;c.dataset.y=y;c.dataset.board=board;
+   c.onclick=function(){if(Date.now()<PLACE.suppressClick)return;cellTap(x,y,board)};
+   el.appendChild(c)})(x,y)}
  }
 }
 function renderBoard(){renderPegGrid($('enemyGrid'),'foe');renderPegGrid($('myGrid'),'mine')}
@@ -2852,7 +3033,13 @@ function renderScene(){if(!sceneOK||!G.view3d)return;
   var hide=G._hideShot;
   var shown=function(list,mine){return hide&&hide.mine===mine?
    list.filter(function(s){return!(s.x===hide.x&&s.y===hide.y)}):list};
-  if(G.showMine||G.phase==='place'){BattleScene.setShips(G.myShips.filter(function(s){return s.x>=0}),true);
+  if(BattleScene.setPlacementMode)BattleScene.setPlacementMode(G.phase==='place');
+  if(BattleScene.setGhost){
+   if(G.phase==='place'&&PLACE.ghost){var gh2=PLACE.ghost,gs2=G.myShips[gh2.idx];
+    BattleScene.setGhost({name:gs2.name,size:gs2.size,x:gh2.x,y:gh2.y,dir:gh2.dir,hits:gs2.hits},gh2.valid)}
+   else BattleScene.setGhost(null,true)}
+  if(G.showMine||G.phase==='place'){BattleScene.setShips(G.myShips.filter(function(s,idx){
+    return s.x>=0&&!(G.phase==='place'&&PLACE.ghost&&PLACE.ghost.idx===idx)}),true);
    BattleScene.setShots(shown(G.foeShots,false))}
   else{var sunk=G.myShots.filter(function(s){return s.sunkShip}).map(function(s){return s.sunkShip});
    BattleScene.setShips(sunk,true);BattleScene.setShots(shown(G.myShots,true))}
@@ -2864,12 +3051,7 @@ function cellTap(x,y,board){if(!G||G.anim)return;ac();
  if(G.phase==='place'){
   if(board==='foe')return;
   if(!G.showMine){G.showMine=true}
-  var s=G.myShips[G.selShip];
-  if(placementOK(G.myShips,G.selShip,x,y,G.dir)){s.x=x;s.y=y;s.dir=G.dir;SFX.place();
-   var nxt=G.myShips.findIndex(function(q){return q.x<0});if(nxt>=0)G.selShip=nxt;
-   msg(placed(G.myShips)?'Fleet ready — tap Ready!':s.name+' placed. Next ship…');
-  }else{msg('⚠️ '+s.name+' doesn’t fit there — try another square or rotate.');SFX.click()}
-  renderAll();saveSolo();return;
+  placeTap(x,y);return;
  }
  if(G.phase!=='battle'||G.turn!==0)return;
  if(board==='mine'){msg('That’s your fleet — aim on the top board.');SFX.sonar(true);return}
@@ -2943,18 +3125,43 @@ function endGame(won){G.phase='over';G.winner=won?0:1;$('rematchBtn').disabled=f
  $('resultText').textContent=won?'Every enemy ship is on the bottom.':'Your fleet went down fighting. Rematch?';
  overlay('resultOverlay',true);renderAll();
 }
+/* 2D placement drag: pointer events on the grid container (cells are
+   re-rendered under the finger; elementFromPoint finds the live cell). */
+(function(){var grid=$('myGrid');if(!grid)return;
+ function cellFromEvent(e){var el=document.elementFromPoint(e.clientX,e.clientY);
+  var c=el&&el.closest?el.closest('[data-board="mine"]'):null;
+  return c?{x:+c.dataset.x,y:+c.dataset.y}:null}
+ grid.addEventListener('pointerdown',function(e){
+  if(!G||G.phase!=='place'||G.view3d)return;
+  var c=cellFromEvent(e);if(!c)return;
+  e.preventDefault();
+  try{grid.setPointerCapture(e.pointerId)}catch(err){}
+  placeDrag('start',c.x,c.y)});
+ grid.addEventListener('pointermove',function(e){
+  if(!G||G.phase!=='place'||G.view3d)return;
+  var c=cellFromEvent(e);if(!c)return;
+  if(PLACE.drag)placeDrag('move',c.x,c.y);
+  else if(e.pointerType==='mouse'&&!e.buttons)placeHover(c.x,c.y)});
+ grid.addEventListener('pointerup',function(e){
+  if(!G||G.phase!=='place'||!PLACE.drag)return;
+  var c=cellFromEvent(e);
+  placeDrag('end',c?c.x:PLACE.ghost.x,c?c.y:PLACE.ghost.y)});
+ grid.addEventListener('pointercancel',function(){
+  if(PLACE.drag)placeDrag('cancel',0,0)});
+ grid.addEventListener('pointerleave',function(e){
+  if(e.pointerType==='mouse'&&!PLACE.drag&&PLACE.ghost&&G&&G.phase==='place'){
+   clearGhost();renderBoard();renderScene()}});
+})();
 /* ---------- UI wiring ---------- */
 $('diffSeg').querySelectorAll('button').forEach(function(b){
  if(b.dataset.d===SET.difficulty){$('diffSeg').querySelectorAll('button').forEach(function(q){q.classList.remove('sel')});b.classList.add('sel')}
  b.onclick=function(){SET.difficulty=b.dataset.d;saveSet();
   $('diffSeg').querySelectorAll('button').forEach(function(q){q.classList.toggle('sel',q===b)});SFX.click()}});
 $('soloBtn').onclick=function(){ac();newGame('solo')};
-$('rotateBtn').onclick=function(){G.dir=G.dir==='h'?'v':'h';
- var s=G.myShips[G.selShip];if(s.x>=0&&placementOK(G.myShips,G.selShip,s.x,s.y,G.dir))s.dir=G.dir;
- msg('Orientation: '+(G.dir==='h'?'horizontal ↔':'vertical ↕'));renderAll();saveSolo()};
-$('randomBtn').onclick=function(){randomizeShips(G.myShips);SFX.place();msg('Fleet randomized — tap Ready, or shuffle again.');renderAll();saveSolo()};
-$('clearBtn').onclick=function(){G.myShips=emptyShips();G.selShip=0;renderAll();saveSolo()};
-$('readyBtn').onclick=function(){if(!placed(G.myShips))return;
+$('rotateBtn').onclick=function(){rotateSelected()};
+$('randomBtn').onclick=function(){clearGhost();randomizeShips(G.myShips);SFX.place();msg('Fleet randomized — tap Ready, drag any ship to adjust, or shuffle again.');renderAll();saveSolo()};
+$('clearBtn').onclick=function(){clearGhost();G.myShips=emptyShips();G.selShip=0;G.dir='h';msg('Fleet cleared — drag the Carrier into place.');renderAll();saveSolo()};
+$('readyBtn').onclick=function(){if(!placed(G.myShips))return;clearGhost();
  if(G.mode==='solo')startSoloBattle();else mpReady()};
 $('fireBtn').onclick=function(){if(G.mode==='solo')fireSolo();else mpFire()};
 $('resetViewBtn').onclick=function(){if(window.BattleScene&&BattleScene.resetView)BattleScene.resetView();SFX.click()};
@@ -3405,7 +3612,7 @@ $('nudgeBtn').onclick=function(){if(!MP.code){msg('👉 Nudge is for friend batt
  fetch('/api/nudge-notify',{method:'POST',headers:{'Content-Type':'application/json'},
   body:JSON.stringify({code:MP.code,game:'battleship',name:MYNAME})}).catch(function(){});
  toast('Nudge sent')};
-/* voice mesh (15a pattern: direct first, relays backup) */
+/* voice mesh: Cloudflare TURN via short-lived credentials from /api/turn-credentials; STUN-only fallback */
 var VC={pc:null,stream:null,on:false,muted:false,connected:false};
 function renderVoiceBar(){
  var who=$('voiceWho');if(!who)return;
@@ -3420,9 +3627,14 @@ function renderVoiceBar(){
 }
 function setVoiceStatus(t){var e=$('voiceStatus');if(e)e.textContent=t;renderVoiceBar()}
 function vcIce(){var list=VC_BASE_ICE.slice();
- return fetch('/api/turn-credentials',{method:'POST',headers:{'Authorization':'Bearer '+(VC._tok||'')}})
-  .then(function(r){return r.json()}).then(function(d){
-   if(d&&d.iceServers)list=list.concat(d.iceServers);return list}).catch(function(){return list})}
+ var req=fetch('/api/turn-credentials',{method:'POST',headers:{'Authorization':'Bearer '+(VC._tok||'')}})
+  .then(function(r){if(!r.ok)throw new Error('relay_http_'+r.status);return r.json()})
+  .then(function(d){
+   var extra=(d&&Array.isArray(d.iceServers))?d.iceServers.filter(function(x){
+    return x&&(typeof x.urls==='string'||Array.isArray(x.urls))}):[];
+   return extra.length?list.concat(extra):list});
+ var timeout=new Promise(function(resolve){setTimeout(function(){resolve(list)},10000)});
+ return Promise.race([req,timeout]).catch(function(){return list})}
 function watchVoiceSignals(){if(!MP.code)return;
  roomRef('voiceSig/'+MP.uid).on('child_added',function(s){var v=s.val();if(!v||!VC.pc)return;
   if(v.type==='offer'){VC.pc.setRemoteDescription(new RTCSessionDescription(v.sdp)).then(function(){
