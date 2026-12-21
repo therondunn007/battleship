@@ -144,6 +144,27 @@ input,select{font:inherit;padding:12px;border-radius:12px;border:1px solid var(-
 .hidden{display:none!important}
 .seg{display:flex;gap:6px}.seg button{flex:1}.seg button.sel{background:var(--gold);color:#231a00}
 label{font-weight:700;display:block;margin:10px 0 5px}
+
+/* Epic ending: radio chatter -> ICBM -> thermonuclear wipe, board scorched */
+#epicEnd{position:fixed;inset:0;z-index:55;display:none;pointer-events:auto}
+#epicEnd.on{display:block}
+#epicEnd canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#epicCap{position:absolute;left:50%;bottom:9%;transform:translateX(-50%);max-width:92vw;text-align:center;
+ font-weight:900;font-size:clamp(17px,4.6vw,26px);letter-spacing:.4px;color:#fff;
+ text-shadow:0 2px 10px #000,0 0 22px rgba(255,120,0,.65);pointer-events:none;white-space:pre-line}
+#epicSkip{position:absolute;right:12px;bottom:12px;background:rgba(3,20,31,.82);border:1px solid var(--gold);
+ color:#fff;border-radius:999px;padding:10px 16px;font-weight:900}
+#gameScreen.nuked .cell{transition:background .55s ease,border-color .55s ease,filter .55s ease;
+ background:radial-gradient(circle at 50% 50%,#050505 0 34%,#171310 58%,#2a211b 82%,#3a2d24 100%)!important;
+ border-color:rgba(255,140,60,.28)!important;filter:brightness(.72) saturate(.35)}
+#gameScreen.nuked .cell::before,#gameScreen.nuked .cell::after{transition:opacity .5s ease;opacity:0!important}
+#gameScreen.nuked .cell .peg,#gameScreen.nuked .cell .smoke{transition:opacity .45s ease;opacity:0!important}
+#gameScreen.nuked .pegGrid{transition:background .8s ease,filter .8s ease;
+ background:linear-gradient(180deg,#241a14,#120d0a)!important;filter:brightness(.8)}
+#gameScreen.nuked #board2d{transition:background .8s ease;background:linear-gradient(160deg,#2b1d14,#17100b 60%,#0d0906)}
+#gameScreen.nuked #sceneWrap canvas{transition:filter 1.1s ease,opacity 1.1s ease;
+ filter:brightness(.38) sepia(.85) saturate(.45) contrast(1.15);opacity:.82}
+@media(prefers-reduced-motion:reduce){#gameScreen.nuked .cell,#gameScreen.nuked #sceneWrap canvas{transition:none}}
 </style></head><body>
 <div id="app">
  <div class="topbar"><span class="badge">⚓</span><h1>Battleship</h1><span class="sp"></span>
@@ -216,7 +237,7 @@ label{font-weight:700;display:block;margin:10px 0 5px}
 </div></div>
 
 <div class="overlay" id="howOverlay"><div class="sheet"><h2>How to play</h2>
-<p>Place all five ships on your 10×10 ocean: drag each ship and release when the ghost is green (red means it overlaps), double-tap a ship or tap Rotate to turn it, or tap a square to place the selected ship there. Grab any placed ship to move it. In 3D, a drag starting off the board still orbits the camera. Ships may touch but not overlap. Take turns firing at one square: 💦 miss, 💥 hit. Sink all five enemy ships to win.</p>
+<p>Place all five ships on your 10×10 ocean: drag each ship and release when the ghost is green (red means it overlaps), double-tap a ship or tap Rotate to turn it, or tap a square to place the selected ship there. Grab any placed ship to move it. In 3D, a drag starting off the board still orbits the camera. Ships may touch but not overlap. Take turns firing at one square: 💦 miss, 💥 hit. Sink all five enemy ships to win — and mind the epic ending when the last one goes down. ☄️</p>
 <p><b>Smart AI:</b> it hunts with probability density — every legal placement of your remaining ships is scored — and on Hard it learns your placement habits on this device only (edges, spacing, orientation). Nothing is shared. Menu shows what it has learned; “Forget my style” erases it.</p>
 <p><b>Friends:</b> create a battle and share the code, or add friends by game name. Your ship positions are never sent to the other phone — only shots and results.</p>
 <button class="btn-gold" data-close style="width:100%">Got it</button></div></div>
@@ -264,6 +285,7 @@ label{font-weight:700;display:block;margin:10px 0 5px}
 <button class="btn-gold" id="resultRematch" style="width:100%">Rematch</button><p></p>
 <button class="btn-ghost" id="resultHome" style="width:100%">Back to port</button></div></div>
 
+<div id="epicEnd" aria-hidden="true"><canvas id="epicCanvas"></canvas><div id="epicCap"></div><button type="button" id="epicSkip">⏩ Skip</button></div>
 <div id="reqPopup"><b id="reqText"></b><p></p><div class="row">
 <button class="btn-gold" id="reqAccept">Accept</button><button id="reqDecline">Decline</button></div></div>
 <div id="toast"></div>
@@ -2591,7 +2613,7 @@ var VC_BASE_ICE=[{ urls:'stun:stun.l.google.com:19302' },{ urls:'stun:stun.cloud
 </script>
 <script>
 /* Battleship glue */
-var BATTLESHIP_BUILD='2026-12-21a'; var VC_BUILD='2026-12-20a';
+var BATTLESHIP_BUILD='2026-12-21b'; var VC_BUILD='2026-12-20a';
 var MP_LIVE_BASE='https://battleship-green.vercel.app';
 function $(id){return document.getElementById(id)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -2746,7 +2768,7 @@ var G=null; /* {mode:'solo'|'mp', phase:'place'|'battle'|'over', myShips, foeBoa
 var FLEET_DEF=[['Carrier',5],['Battleship',4],['Cruiser',3],['Submarine',3],['Destroyer',2]];
 function emptyShips(){return FLEET_DEF.map(function(f){return{name:f[0],size:f[1],x:-1,y:-1,dir:'h',hits:Array(f[1]).fill(false)}})}
 function placed(ships){return ships.every(function(s){return s.x>=0})}
-function newGame(mode){
+function newGame(mode){cancelEpic();
  G={mode:mode,phase:'place',myShips:emptyShips(),myShots:[],foeShots:[],turn:0,target:null,
     view3d:SET.view3d!==false,showMine:true,selShip:0,dir:'h',difficulty:SET.difficulty,winner:null,anim:false,
     foeShips:null,foeName:mode==='solo'?'Smart AI':'Enemy',myName:MYNAME||'You'};
@@ -3118,12 +3140,196 @@ function aiTurn(){if(!G||G.phase!=='battle')return;
  if(animated){try{BattleScene.fireAnimation(shot.x,shot.y,res.result,done,{incoming:true});return}catch(e){animated=false}}
  setTimeout(done,450);
 }
-function endGame(won){G.phase='over';G.winner=won?0:1;$('rematchBtn').disabled=false;
+
+/* ---------- Epic ending ----------
+   After the last ship sinks: indistinct military radio chatter, then an
+   ICBM streaks in and a thermonuclear detonation wipes the board clean
+   from the centre — shockwave, mushroom cloud, board left scorched.
+   Solo + friend battles, 2D + 3D. Tap Skip to go straight to result. */
+var EPIC={active:false,token:0,raf:0,timers:[]};
+function epicLater(fn,ms,tok){var id=setTimeout(function(){if(EPIC.token===tok)fn()},ms);
+ EPIC.timers.push(id);return id}
+function cancelEpic(){EPIC.token++;EPIC.active=false;
+ EPIC.timers.forEach(clearTimeout);EPIC.timers=[];
+ if(EPIC.raf)cancelAnimationFrame(EPIC.raf);EPIC.raf=0;
+ var e=$('epicEnd');if(e)e.classList.remove('on');
+ var gs=$('gameScreen');if(gs)gs.classList.remove('nuked');
+ document.querySelectorAll('#gameScreen .cell').forEach(function(c){c.style.transitionDelay=''});}
+function epicRadioChatter(dur){if(!SET.sound)return;var c=ac();if(!c)return;
+ /* squelch click + carrier hiss */
+ noiseHit(.05,.25,'highpass',1800,4200,0,.8);
+ noiseHit(dur,.045,'bandpass',1500,1500,.03,0.5);
+ /* garbled voice-like bursts: formant blips through a narrow radio
+    bandpass — cadence of speech, no intelligible words */
+ var t=.12;
+ while(t<dur-.25){
+  var burst=.22+Math.random()*.5, base=110+Math.random()*90, when=t;
+  (function(when,burst,base){
+   var src=c.createBufferSource();src.buffer=noiseBuf(c,burst+.05);
+   var bp=c.createBiquadFilter();bp.type='bandpass';bp.Q.value=2.2;
+   var g=c.createGain(),t0=c.currentTime+when;
+   bp.frequency.setValueAtTime(700+Math.random()*500,t0);
+   var steps=3+(Math.random()*4|0);
+   for(var i=1;i<=steps;i++)bp.frequency.exponentialRampToValueAtTime(
+     500+Math.random()*1300,t0+burst*i/steps);
+   g.gain.setValueAtTime(.0001,t0);
+   g.gain.exponentialRampToValueAtTime(.16,t0+.03);
+   for(var j=1;j<steps;j++)g.gain.exponentialRampToValueAtTime(
+     .05+Math.random()*.13,t0+burst*j/steps);
+   g.gain.exponentialRampToValueAtTime(.0001,t0+burst);
+   src.connect(bp).connect(g).connect(masterOut(c));
+   src.start(t0);src.stop(t0+burst+.05);
+   /* pitched grunt under the formants, heavily band-limited */
+   var o=c.createOscillator(),og=c.createGain(),of=c.createBiquadFilter();
+   o.type='sawtooth';o.frequency.setValueAtTime(base,t0);
+   o.frequency.linearRampToValueAtTime(base*(0.85+Math.random()*.4),t0+burst);
+   of.type='bandpass';of.frequency.value=900;of.Q.value=1.4;
+   og.gain.setValueAtTime(.0001,t0);
+   og.gain.exponentialRampToValueAtTime(.05,t0+.04);
+   og.gain.exponentialRampToValueAtTime(.0001,t0+burst);
+   o.connect(of).connect(og).connect(masterOut(c));o.start(t0);o.stop(t0+burst+.02);
+  })(when,burst,base);
+  /* short roger beep between transmissions sometimes */
+  if(Math.random()<.55)tone(1560,1560,.07,'sine',.045,t+burst+.04);
+  t+=burst+.14+Math.random()*.3;
+ }
+ noiseHit(.05,.22,'highpass',1800,4200,dur-.02,.8); /* squelch tail */
+}
+function epicBoom(){if(!SET.sound)return;
+ noiseHit(.08,.8,'highpass',1500,6000,0,.7);
+ noiseHit(3.2,.95,'lowpass',900,32);
+ tone(120,18,3,'sine',.8);tone(58,16,3.4,'triangle',.5,.02);
+ noiseHit(2.6,.4,'lowpass',300,40,.25,.6);
+ noiseHit(1.2,.45,'lowpass',520,60,.55);
+ for(var i=0;i<22;i++)noiseHit(.05,.08+Math.random()*.14,'highpass',2200,5200,.2+Math.random()*2.2,.8);
+}
+function playEpicEnding(won,showResult){
+ cancelEpic();
+ var tok=++EPIC.token;EPIC.active=true;
+ var reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+ var wrap=$('epicEnd'),cv=$('epicCanvas'),cap=$('epicCap');
+ var boardEl=G.view3d?$('sceneWrap'):$('board2d');
+ var br=boardEl.getBoundingClientRect();
+ var cx=br.left+br.width/2, cy=br.top+br.height/2;
+ if(!(br.width>40)){cx=innerWidth/2;cy=innerHeight/2}
+ var dpr=Math.min(2,window.devicePixelRatio||1);
+ cv.width=innerWidth*dpr;cv.height=innerHeight*dpr;
+ var ctx=cv.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);
+ wrap.classList.add('on');
+ var T=reduced?{radio:700,icbm:500,boom:1900}:{radio:1900,icbm:1250,boom:3400};
+ var total=T.radio+T.icbm+T.boom, start=performance.now(), detonated=false;
+ var parts=[];
+ for(var i=0;i<(reduced?70:240);i++)parts.push({
+  a:Math.random()*Math.PI*2, sp:.25+Math.random()*1.15,
+  r:6+Math.random()*30, rise:.35+Math.random()*.9,
+  hue:18+Math.random()*30, drift:(Math.random()-.5)*.6});
+ cap.textContent='📻 …static… garbled radio chatter…';
+ epicRadioChatter(T.radio/1000+.15);
+ epicLater(function(){cap.textContent='☄️ Incoming…';
+  if(SET.sound){tone(2400,520,T.icbm/1000,'sine',.06);
+   noiseHit(T.icbm/1000,.16,'bandpass',3200,700,0,1.4)}},T.radio,tok);
+ epicLater(function(){ /* detonation: wipe + scorch from the centre */
+  detonated=true;cap.textContent='💥 Thermonuclear detonation';
+  epicBoom();if(navigator.vibrate&&!reduced)navigator.vibrate([90,40,220]);
+  document.querySelectorAll('#gameScreen .cell').forEach(function(c){
+   var x=+c.dataset.x,y=+c.dataset.y;
+   var d=Math.hypot(x-4.5,y-4.5);
+   c.style.transitionDelay=Math.round(d*95)+'ms'});
+  $('gameScreen').classList.add('nuked');
+ },T.radio+T.icbm,tok);
+ var finish=function(){if(EPIC.token!==tok)return;
+  EPIC.active=false;EPIC.timers.forEach(clearTimeout);EPIC.timers=[];
+  if(EPIC.raf)cancelAnimationFrame(EPIC.raf);EPIC.raf=0;
+  wrap.classList.remove('on'); /* board stays scorched behind result */
+  showResult()};
+ $('epicSkip').onclick=finish;
+ epicLater(finish,total,tok);
+ var sx=innerWidth*.92, sy=-40; /* ICBM entry, top corner */
+ var frame=function(now){if(EPIC.token!==tok)return;
+  var el=now-start;ctx.clearRect(0,0,innerWidth,innerHeight);
+  if(el<T.radio){ /* radio phase: dark vignette + static flecks */
+   ctx.fillStyle='rgba(2,10,16,'+(0.34*Math.min(1,el/500))+')';
+   ctx.fillRect(0,0,innerWidth,innerHeight);
+   if(!reduced)for(var i=0;i<70;i++){ctx.fillStyle='rgba(200,230,255,'+(Math.random()*.22)+')';
+    ctx.fillRect(Math.random()*innerWidth,Math.random()*innerHeight,2,2)}
+  }else if(el<T.radio+T.icbm){ /* ICBM streaks to board centre */
+   var k=(el-T.radio)/T.icbm, e=k*k*(3-2*k);
+   var x=sx+(cx-sx)*e, y=sy+(cy-sy)*e;
+   ctx.fillStyle='rgba(2,10,16,.34)';ctx.fillRect(0,0,innerWidth,innerHeight);
+   var tx=sx+(cx-sx)*Math.max(0,e-.22), ty=sy+(cy-sy)*Math.max(0,e-.22);
+   var grad=ctx.createLinearGradient(tx,ty,x,y);
+   grad.addColorStop(0,'rgba(255,180,90,0)');
+   grad.addColorStop(.7,'rgba(255,170,80,.55)');
+   grad.addColorStop(1,'rgba(255,240,210,.95)');
+   ctx.strokeStyle=grad;ctx.lineWidth=5;ctx.lineCap='round';
+   ctx.beginPath();ctx.moveTo(tx,ty);ctx.lineTo(x,y);ctx.stroke();
+   ctx.strokeStyle='rgba(220,225,230,.35)';ctx.lineWidth=11;
+   ctx.beginPath();ctx.moveTo(sx+(cx-sx)*Math.max(0,e-.4),
+     sy+(cy-sy)*Math.max(0,e-.4));ctx.lineTo(tx,ty);ctx.stroke();
+   var glow=ctx.createRadialGradient(x,y,0,x,y,42);
+   glow.addColorStop(0,'rgba(255,255,240,1)');
+   glow.addColorStop(.35,'rgba(255,190,90,.9)');
+   glow.addColorStop(1,'rgba(255,120,0,0)');
+   ctx.fillStyle=glow;ctx.beginPath();ctx.arc(x,y,42,0,7);ctx.fill();
+  }else{ /* detonation: flash, shockwave, mushroom cloud */
+   var bt=(el-T.radio-T.icbm)/1000, bk=Math.min(1,bt/(T.boom/1000));
+   var shake=reduced?0:Math.max(0,14*(1-bt/1.1));
+   ctx.save();
+   if(shake)ctx.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);
+   if(bt<.22){ctx.fillStyle='rgba(255,250,235,'+(reduced?.55:(1-bt/.22))+')';
+    ctx.fillRect(-20,-20,innerWidth+40,innerHeight+40)}
+   var maxR=Math.hypot(Math.max(cx,innerWidth-cx),Math.max(cy,innerHeight-cy));
+   [0,.16,.34].forEach(function(off,idx){ /* shockwave rings */
+    var rk=Math.max(0,(bt-off)/1.5);if(rk<=0||rk>1)return;
+    ctx.strokeStyle='rgba(255,'+(idx?190:225)+',150,'+(.85*(1-rk))+')';
+    ctx.lineWidth=idx?7:13;
+    ctx.beginPath();ctx.arc(cx,cy,maxR*rk,0,7);ctx.stroke()});
+   /* fireball */
+   var fr=Math.min(innerWidth,innerHeight)*(.12+.34*Math.min(1,bt*1.4));
+   var fg=ctx.createRadialGradient(cx,cy-fr*.35,0,cx,cy-fr*.35,fr);
+   fg.addColorStop(0,'rgba(255,252,230,.98)');
+   fg.addColorStop(.4,'rgba(255,196,80,.92)');
+   fg.addColorStop(.75,'rgba(240,100,25,.75)');
+   fg.addColorStop(1,'rgba(120,40,10,0)');
+   ctx.fillStyle=fg;ctx.beginPath();ctx.arc(cx,cy-fr*.35,fr,0,7);ctx.fill();
+   /* mushroom: rising stem + billowing cap particles */
+   var rise=Math.min(1,bt/2.2), capY=cy-fr*.35-rise*Math.min(innerHeight*.34,300);
+   var stemW=fr*.34;
+   var sg=ctx.createLinearGradient(0,cy,0,capY);
+   sg.addColorStop(0,'rgba(90,70,58,.75)');
+   sg.addColorStop(.6,'rgba(150,110,80,.65)');
+   sg.addColorStop(1,'rgba(210,160,110,.55)');
+   ctx.fillStyle=sg;
+   ctx.beginPath();
+   ctx.moveTo(cx-stemW,cy);ctx.quadraticCurveTo(cx-stemW*.55,(cy+capY)/2,cx-stemW*.8,capY);
+   ctx.lineTo(cx+stemW*.8,capY);
+   ctx.quadraticCurveTo(cx+stemW*.55,(cy+capY)/2,cx+stemW,cy);
+   ctx.closePath();ctx.fill();
+   parts.forEach(function(p){
+    var pk=Math.min(1,bt*p.sp);
+    var px=cx+Math.cos(p.a)*fr*1.25*pk+p.drift*bt*36;
+    var py=capY+Math.sin(p.a)*fr*.42*pk-p.rise*bt*26;
+    var pr=p.r*(0.5+pk)*(0.7+rise*.6);
+    ctx.fillStyle='hsla('+p.hue+',72%,'+(34+30*(1-pk))+'%,'+(.5*(1-bk*.55))+')';
+    ctx.beginPath();ctx.arc(px,py,pr,0,7);ctx.fill()});
+   /* ash/smoke veil settling over the scorched board */
+   ctx.fillStyle='rgba(24,16,12,'+(.38*Math.min(1,bt/1.6))+')';
+   ctx.fillRect(-20,-20,innerWidth+40,innerHeight+40);
+   ctx.restore();
+  }
+  if(el<total)EPIC.raf=requestAnimationFrame(frame)};
+ EPIC.raf=requestAnimationFrame(frame);
+}
+function endGame(won){if(!G||G.phase==='over')return; /* epic + result exactly once */
+ G.phase='over';G.winner=won?0:1;$('rematchBtn').disabled=true;
  if(G.mode==='solo'){if(won)STATS.wins++;else STATS.losses++;saveStats();clearSolo()}
- won?SFX.win():SFX.lose();
- $('resultTitle').textContent=won?'🏆 Victory, Admiral!':'💀 Fleet sunk';
- $('resultText').textContent=won?'Every enemy ship is on the bottom.':'Your fleet went down fighting. Rematch?';
- overlay('resultOverlay',true);renderAll();
+ renderAll();
+ playEpicEnding(won,function(){
+  $('rematchBtn').disabled=false;
+  won?SFX.win():SFX.lose();
+  $('resultTitle').textContent=won?'🏆 Victory, Admiral!':'💀 Fleet sunk';
+  $('resultText').textContent=won?'Every enemy ship is on the bottom — and the board is scorched.':'Your fleet went down fighting — and the board is scorched. Rematch?';
+  overlay('resultOverlay',true);renderAll()});
 }
 /* 2D placement drag: pointer events on the grid container (cells are
    re-rendered under the finger; elementFromPoint finds the live cell). */
@@ -3171,7 +3377,7 @@ function setView3d(on){G.view3d=!!on;SET.view3d=G.view3d;saveSet();
 $('view3dBtn').onclick=function(){setView3d(true)};
 $('view2dBtn').onclick=function(){setView3d(false)};
 $('boardToggle').onclick=function(){G.showMine=!G.showMine;renderAll()};
-$('leaveBtn').onclick=function(){if(G&&G.mode==='solo'&&G.phase!=='over')saveSolo();
+$('leaveBtn').onclick=function(){cancelEpic();if(G&&G.mode==='solo'&&G.phase!=='over')saveSolo();
  mpLeave();G=null;
  $('gameScreen').classList.add('hidden');$('homeScreen').classList.remove('hidden');saveStats();refreshSoloResume()};
 $('rematchBtn').onclick=function(){overlay('resultOverlay',false);
